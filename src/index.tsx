@@ -1,12 +1,16 @@
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState, useCallback, useMemo } from "react";
 import {
   ButtonItem,
+  ConfirmModal,
+  DialogButton,
   DropdownItem,
+  Focusable,
   PanelSection,
   PanelSectionRow,
   SliderField,
-  ToggleField,
   TextField,
+  ToggleField,
+  showModal,
   staticClasses,
 } from "@decky/ui";
 import { callable, definePlugin, toaster } from "@decky/api";
@@ -14,6 +18,8 @@ import { FaGamepad } from "react-icons/fa";
 
 type Lang = "zh-TW" | "zh-CN" | "en";
 type LangSetting = "auto" | Lang;
+type TabKey = "quick" | "party" | "items" | "adv" | "manage";
+type ItemCategory = "items" | "weapons" | "armors";
 
 const STORAGE_LANG_KEY = "decky_rpgm_bridge_lang";
 
@@ -34,156 +40,367 @@ function detectSystemLang(): Lang {
 
 const I18N: Record<Lang, Record<string, string>> = {
   "zh-TW": {
-    secRunning: "目前執行中遊戲",
-    noRunning: "未偵測到正在執行的 RPG Maker MV/MZ 遊戲",
-    rescanRunning: "重新偵測執行中遊戲",
-    runningInjectedNeedRestart: "已注入橋接（若未連線，請重開一次遊戲）",
-    runningNotInjected: "尚未注入（點選注入後重開遊戲即可連線）",
-    secLive: "即時控制",
-    statusLabel: "狀態：",
+    tabQuick: "常用",
+    tabParty: "角色",
+    tabItems: "道具",
+    tabAdv: "進階",
+    tabManage: "管理",
     statusConnected: "● 已連線",
     statusWaitingSave: "● 已連線，等待讀取存檔",
-    statusDisconnected: "○ 未偵測到已注入的執行中遊戲",
+    statusDisconnected: "○ 未連線",
+    bannerNeedRestart: "已注入橋接！請重新啟動遊戲以生效",
+    inBattleBadge: "戰鬥中",
     gold: "金錢",
     map: "地圖",
+    notConnectedHint: "目前尚未連線。請先到「管理」分頁注入遊戲並重新啟動遊戲，讀取存檔後即可使用。",
+    goManage: "前往「管理」分頁",
+    // Quick
+    secQuick: "常用修改",
     healParty: "全隊回滿 HP / MP",
     healPartyToast: "已全隊補滿 HP / MP",
-    addGold10k: "金錢 +10,000",
-    addGold100k: "金錢 +100,000",
+    customGoldLabel: "自訂金錢數值",
+    addGold: "增加此金額",
+    setGold: "直接設為此金額",
+    goldUpdated: "金錢已更新",
     godMode: "無敵模式",
     godModeDesc: "戰鬥與地圖不扣 HP",
     noClip: "穿牆模式",
-    noClipDesc: "可無視地形與障礙物移動",
+    noClipDesc: "無視障礙物移動（小心別走出地圖邊界）",
     noEncounter: "關閉遇敵",
-    noEncounterDesc: "地圖走動不會隨機遇敵",
+    noEncounterDesc: "地圖移動不會隨機遇敵",
     moveSpeed: "移動速度",
-    defaultSpeed: "預設",
-    moveSpeedDesc: "調到 0 恢復遊戲預設速度",
+    defaultText: "預設",
+    moveSpeedDesc: "調回 0 恢復遊戲預設移動速度",
+    gameSpeed: "遊戲整體倍速",
+    gameSpeedDesc: "連對話與戰鬥動畫一併加速（1x 預設）",
+    secBattle: "戰鬥快捷（目前在戰鬥中）",
+    battleWin: "戰鬥一鍵勝利",
+    battleEscape: "強制逃跑",
+    enemyHp1: "敵人 HP 歸 1",
     openSave: "強制開啟存檔畫面",
     openSaveToast: "已開啟存檔畫面",
-    secVars: "開關 / 變數",
-    switchId: "開關 ID (Switch)",
+    // Party
+    secParty: "隊伍角色能力",
+    loadParty: "重新讀取隊伍資料",
+    selectActor: "選擇角色",
+    level: "等級 (Lv)",
+    exp: "經驗值 (EXP)",
+    mhp: "最大 HP",
+    mmp: "最大 MP",
+    atk: "攻擊 (ATK)",
+    def: "防禦 (DEF)",
+    mat: "魔攻 (MAT)",
+    mdf: "魔防 (MDF)",
+    agi: "敏捷 (AGI)",
+    luk: "幸運 (LUK)",
+    applyActor: "套用角色數值",
+    actorUpdated: "已更新角色數值",
+    // Items
+    secItems: "道具 / 武器 / 防具",
+    catItems: "消耗品",
+    catWeapons: "武器",
+    catArmors: "防具",
+    searchItem: "搜尋名稱（支援中/日/英）",
+    reloadCatalog: "重新載入清單",
+    owned: "持有",
+    noItemsMatch: "找不到符合的項目",
+    itemsShownHint: "僅顯示前 25 筆，請輸入關鍵字縮小範圍",
+    giveAll10: "一鍵當前分類全部 +10",
+    // Adv
+    secTeleport: "地圖傳送",
+    loadMaps: "讀取地圖清單",
+    selectMap: "選擇目標地圖",
+    coordX: "目標 X 座標",
+    coordY: "目標 Y 座標",
+    teleportBtn: "立即傳送",
+    secSwitchVar: "開關 / 變數（Switches & Variables）",
+    switchId: "開關 ID",
+    querySwitch: "查詢開關名稱與狀態",
     setOn: "設為 ON",
     setOff: "設為 OFF",
-    varId: "變數 ID (Variable)",
+    varId: "變數 ID",
+    queryVar: "查詢變數名稱與數值",
     varVal: "變數新數值",
     writeVar: "寫入變數",
+    searchVarPlaceholder: "搜尋變數名稱（如：心情、熟練、好感）",
+    loadVarsList: "載入所有已命名變數",
+    varListHint: "點選下方任一變數即可帶入 ID 與現值修改",
+    // Manage
+    secRunning: "目前執行中遊戲（/proc）",
+    noRunning: "未偵測到正在執行的 RPG Maker MV/MZ 遊戲",
+    rescanRunning: "重新偵測執行中遊戲",
+    runningInjectedNeedRestart: "已注入（請重新啟動遊戲以載入橋接）",
+    runningNotInjected: "尚未注入（點選注入後請重開遊戲）",
     secGames: "資料夾掃描（手動）",
     customPath: "額外掃描資料夾（選填，如 /home/deck/Games）",
     scanning: "掃描中...",
-    scanFolders: "掃描 Steam 與自訂資料夾",
+    scanFolders: "掃描 Steam / 非 Steam 捷徑與自訂資料夾",
     scanHint: "預設不自動掃描硬碟，需要一次管理所有遊戲時再點擊上方按鈕。",
-    noGames: "未在資料夾找到 MV/MZ 遊戲，可在上方填入非 Steam 遊戲資料夾路徑。",
+    noGames: "未找到 MV/MZ 遊戲，可在上方填入非 Steam 遊戲資料夾路徑。",
     injectedDesc: "已注入橋接（點選還原）",
     notInjectedDesc: "未注入（點選一鍵注入）",
     btnUninject: "移除注入並還原",
     btnInject: "一鍵注入",
+    injectSuccessToast: "注入成功！請重新啟動遊戲以生效",
+    uninjectSuccessToast: "已移除注入並還原原始 plugins.js",
     secSettings: "外掛設定",
     language: "介面語言",
+    // Confirm dialogs
+    confirmOk: "確定執行",
+    confirmCancel: "取消",
+    warnAllItemsTitle: "確定要一鍵獲得全部項目？",
+    warnAllItemsDesc: "這會將當前分類中的所有項目（包含隱藏或劇情關鍵道具）全部 +10，可能會破壞探索樂趣或造成劇情觸發異常。建議先存檔再執行。",
+    warnTeleportTitle: "確定要執行地圖傳送？",
+    warnTeleportDesc: "直接傳送可能會進入未解鎖的劇情區域、黑畫面或卡在牆壁裡（若卡住可開啟「穿牆模式」脫困）。建議先存檔再傳送。",
+    warnForceSaveTitle: "確定要強制開啟存檔畫面？",
+    warnForceSaveDesc: "在劇情演出或特殊事件中途存檔，可能導致讀取存檔後事件卡死。請確認目前處於可自由行動狀態。",
+    warnSwitchTitle: "確定要修改遊戲開關（Switch）？",
+    warnSwitchDesc: "直接改動內部開關可能導致主線劇情錯亂、任務跳過或無法推進。建議先備份存檔。",
+    warnVarTitle: "確定要修改遊戲變數（Variable）？",
+    warnVarDesc: "直接改動內部變數可能造成數值異常或劇情分支壞掉。建議先備份存檔。",
+    warnBattleWinTitle: "確定要戰鬥一鍵勝利？",
+    warnBattleWinDesc: "若這是一場「劇情必敗戰」，強制勝利可能會導致劇情卡住或觸發異常。",
+    // Errors
     actionFailed: "執行失敗",
     gameNotReady: "遊戲尚未就緒",
     opFailed: "操作失敗",
     unknownError: "未知錯誤",
   },
   "zh-CN": {
-    secRunning: "当前运行中游戏",
-    noRunning: "未检测到正在运行的 RPG Maker MV/MZ 游戏",
-    rescanRunning: "重新检测运行中游戏",
-    runningInjectedNeedRestart: "已注入桥接（若未连接，请重启一次游戏）",
-    runningNotInjected: "尚未注入（点击注入后重启游戏即可连接）",
-    secLive: "实时控制",
-    statusLabel: "状态：",
+    tabQuick: "常用",
+    tabParty: "角色",
+    tabItems: "道具",
+    tabAdv: "进阶",
+    tabManage: "管理",
     statusConnected: "● 已连接",
     statusWaitingSave: "● 已连接，等待读取存档",
-    statusDisconnected: "○ 未检测到已注入的运行中游戏",
+    statusDisconnected: "○ 未连接",
+    bannerNeedRestart: "已注入桥接！请重新启动游戏以生效",
+    inBattleBadge: "战斗中",
     gold: "金钱",
     map: "地图",
+    notConnectedHint: "当前尚未连接。请先到「管理」分页注入游戏并重启游戏，读取存档后即可使用。",
+    goManage: "前往「管理」分页",
+    secQuick: "常用修改",
     healParty: "全队回满 HP / MP",
     healPartyToast: "已全队补满 HP / MP",
-    addGold10k: "金钱 +10,000",
-    addGold100k: "金钱 +100,000",
+    customGoldLabel: "自定义金钱数值",
+    addGold: "增加此金额",
+    setGold: "直接设为此金额",
+    goldUpdated: "金钱已更新",
     godMode: "无敌模式",
     godModeDesc: "战斗与地图不扣 HP",
     noClip: "穿墙模式",
-    noClipDesc: "可无视地形与障碍物移动",
+    noClipDesc: "无视障碍物移动（小心别走出地图边界）",
     noEncounter: "关闭遇敌",
-    noEncounterDesc: "地图走动不会随机遇敌",
+    noEncounterDesc: "地图移动不会随机遇敌",
     moveSpeed: "移动速度",
-    defaultSpeed: "默认",
-    moveSpeedDesc: "调到 0 恢复游戏默认速度",
+    defaultText: "默认",
+    moveSpeedDesc: "调回 0 恢复游戏默认移动速度",
+    gameSpeed: "游戏整体倍速",
+    gameSpeedDesc: "连对话与战斗动画一并加速（1x 默认）",
+    secBattle: "战斗快捷（当前在战斗中）",
+    battleWin: "战斗一键胜利",
+    battleEscape: "强制逃跑",
+    enemyHp1: "敌人 HP 归 1",
     openSave: "强制打开存档界面",
     openSaveToast: "已打开存档界面",
-    secVars: "开关 / 变量",
-    switchId: "开关 ID (Switch)",
+    secParty: "队伍角色能力",
+    loadParty: "重新读取队伍数据",
+    selectActor: "选择角色",
+    level: "等级 (Lv)",
+    exp: "经验值 (EXP)",
+    mhp: "最大 HP",
+    mmp: "最大 MP",
+    atk: "攻击 (ATK)",
+    def: "防御 (DEF)",
+    mat: "魔攻 (MAT)",
+    mdf: "魔防 (MDF)",
+    agi: "敏捷 (AGI)",
+    luk: "幸运 (LUK)",
+    applyActor: "应用角色数值",
+    actorUpdated: "已更新角色数值",
+    secItems: "道具 / 武器 / 防具",
+    catItems: "消耗品",
+    catWeapons: "武器",
+    catArmors: "防具",
+    searchItem: "搜索名称（支持中/日/英）",
+    reloadCatalog: "重新加载列表",
+    owned: "持有",
+    noItemsMatch: "找不到符合的项目",
+    itemsShownHint: "仅显示前 25 条，请输入关键字缩小范围",
+    giveAll10: "一键当前分类全部 +10",
+    secTeleport: "地图传送",
+    loadMaps: "读取地图列表",
+    selectMap: "选择目标地图",
+    coordX: "目标 X 坐标",
+    coordY: "目标 Y 坐标",
+    teleportBtn: "立即传送",
+    secSwitchVar: "开关 / 变量（Switches & Variables）",
+    switchId: "开关 ID",
+    querySwitch: "查询开关名称与状态",
     setOn: "设为 ON",
     setOff: "设为 OFF",
-    varId: "变量 ID (Variable)",
+    varId: "变量 ID",
+    queryVar: "查询变量名称与数值",
     varVal: "变量新数值",
     writeVar: "写入变量",
+    searchVarPlaceholder: "搜索变量名称（如：心情、熟练、好感）",
+    loadVarsList: "加载所有已命名变量",
+    varListHint: "点击下方任一变量即可带入 ID 与现值修改",
+    secRunning: "当前运行中游戏（/proc）",
+    noRunning: "未检测到正在运行的 RPG Maker MV/MZ 游戏",
+    rescanRunning: "重新检测运行中游戏",
+    runningInjectedNeedRestart: "已注入（请重新启动游戏以加载桥接）",
+    runningNotInjected: "尚未注入（点击注入后请重启游戏）",
     secGames: "文件夹扫描（手动）",
     customPath: "额外扫描文件夹（选填，如 /home/deck/Games）",
     scanning: "扫描中...",
-    scanFolders: "扫描 Steam 与自定义文件夹",
-    scanHint: "默认不自动扫描硬盘，需要批量管理游戏时再点击上方按钮。",
-    noGames: "未在文件夹找到 MV/MZ 游戏，可在上方填入非 Steam 游戏文件夹路径。",
+    scanFolders: "扫描 Steam / 非 Steam 快捷方式与自定义目录",
+    scanHint: "默认不自动扫描硬盘，需要批量管理所有游戏时再点击上方按钮。",
+    noGames: "未找到 MV/MZ 游戏，可在上方填入非 Steam 游戏文件夹路径。",
     injectedDesc: "已注入桥接（点击还原）",
     notInjectedDesc: "未注入（点击一键注入）",
     btnUninject: "移除注入并还原",
     btnInject: "一键注入",
+    injectSuccessToast: "注入成功！请重新启动游戏以生效",
+    uninjectSuccessToast: "已移除注入并还原原始 plugins.js",
     secSettings: "插件设置",
     language: "界面语言",
+    confirmOk: "确定执行",
+    confirmCancel: "取消",
+    warnAllItemsTitle: "确定要一键获得全部项目？",
+    warnAllItemsDesc: "这会将当前分类中的所有项目（包含隐藏或剧情关键道具）全部 +10，可能会影响游玩体验或导致剧情触发异常。建议先存档再执行。",
+    warnTeleportTitle: "确定要执行地图传送？",
+    warnTeleportDesc: "直接传送可能会进入未解锁剧情区域、黑屏或卡在墙里（若卡住可开启「穿墙模式」脱困）。建议先存档再传送。",
+    warnForceSaveTitle: "确定要强制打开存档界面？",
+    warnForceSaveDesc: "在剧情演出或事件中途存档，可能导致读档后事件卡死。请确认当前处于可自由移动状态。",
+    warnSwitchTitle: "确定要修改游戏开关（Switch）？",
+    warnSwitchDesc: "直接改动内部开关可能导致主线剧情错乱或无法推进。建议先备份存档。",
+    warnVarTitle: "确定要修改游戏变量（Variable）？",
+    warnVarDesc: "直接改动内部变量可能造成数值异常或剧情分支损坏。建议先备份存档。",
+    warnBattleWinTitle: "确定要战斗一键胜利？",
+    warnBattleWinDesc: "若这是一场「剧情必败战」，强制胜利可能会导致剧情卡住或触发异常。",
     actionFailed: "执行失败",
     gameNotReady: "游戏尚未就绪",
     opFailed: "操作失败",
     unknownError: "未知错误",
   },
   en: {
-    secRunning: "Running Game",
-    noRunning: "No running RPG Maker MV/MZ game detected",
-    rescanRunning: "Refresh Running Games",
-    runningInjectedNeedRestart: "Injected (restart game once if not connected)",
-    runningNotInjected: "Not injected (inject & restart game to connect)",
-    secLive: "Live Control",
-    statusLabel: "Status: ",
+    tabQuick: "Quick",
+    tabParty: "Party",
+    tabItems: "Items",
+    tabAdv: "Adv",
+    tabManage: "Manage",
     statusConnected: "● Connected",
     statusWaitingSave: "● Connected, waiting for save",
-    statusDisconnected: "○ No running injected game",
+    statusDisconnected: "○ Disconnected",
+    bannerNeedRestart: "Bridge injected! Please restart the game to activate.",
+    inBattleBadge: "In Battle",
     gold: "Gold",
     map: "Map",
+    notConnectedHint: "Not connected. Inject the game in the Manage tab, restart the game, and load a save.",
+    goManage: "Go to Manage Tab",
+    secQuick: "Quick Controls",
     healParty: "Full Heal Party (HP / MP)",
     healPartyToast: "Party HP / MP restored",
-    addGold10k: "Gold +10,000",
-    addGold100k: "Gold +100,000",
+    customGoldLabel: "Custom Gold Amount",
+    addGold: "Add Amount",
+    setGold: "Set Exact Gold",
+    goldUpdated: "Gold updated",
     godMode: "God Mode",
     godModeDesc: "Prevent HP loss in battle and map",
     noClip: "No Clip",
-    noClipDesc: "Walk through walls and obstacles",
+    noClipDesc: "Walk through walls (avoid walking out of map bounds)",
     noEncounter: "No Encounters",
     noEncounterDesc: "Disable random encounters",
     moveSpeed: "Move Speed",
-    defaultSpeed: "Default",
-    moveSpeedDesc: "Set to 0 to restore default speed",
+    defaultText: "Default",
+    moveSpeedDesc: "Set to 0 to restore default move speed",
+    gameSpeed: "Game Speed",
+    gameSpeedDesc: "Speed up animations, dialogue & battle (1x default)",
+    secBattle: "Battle Actions (In Battle)",
+    battleWin: "Instant Win Battle",
+    battleEscape: "Force Escape",
+    enemyHp1: "Set Enemies HP to 1",
     openSave: "Force Open Save Menu",
     openSaveToast: "Save menu opened",
-    secVars: "Switches & Variables",
+    secParty: "Party & Actor Stats",
+    loadParty: "Reload Party Data",
+    selectActor: "Select Actor",
+    level: "Level",
+    exp: "EXP",
+    mhp: "Max HP",
+    mmp: "Max MP",
+    atk: "ATK",
+    def: "DEF",
+    mat: "MAT",
+    mdf: "MDF",
+    agi: "AGI",
+    luk: "LUK",
+    applyActor: "Apply Actor Stats",
+    actorUpdated: "Actor stats updated",
+    secItems: "Items / Weapons / Armors",
+    catItems: "Items",
+    catWeapons: "Weapons",
+    catArmors: "Armors",
+    searchItem: "Search by name...",
+    reloadCatalog: "Reload Catalog",
+    owned: "Owned",
+    noItemsMatch: "No matching items found",
+    itemsShownHint: "Showing first 25 results. Type a keyword to narrow down.",
+    giveAll10: "Add +10 to ALL in Category",
+    secTeleport: "Map Teleport",
+    loadMaps: "Load Map List",
+    selectMap: "Target Map",
+    coordX: "Target X",
+    coordY: "Target Y",
+    teleportBtn: "Teleport Now",
+    secSwitchVar: "Switches & Variables",
     switchId: "Switch ID",
+    querySwitch: "Query Switch Name & Value",
     setOn: "Set ON",
     setOff: "Set OFF",
     varId: "Variable ID",
+    queryVar: "Query Variable Name & Value",
     varVal: "New Value",
     writeVar: "Write Variable",
+    searchVarPlaceholder: "Search variable name (mood, skill, affinity...)",
+    loadVarsList: "Load Named Variables",
+    varListHint: "Click any variable below to select and edit it",
+    secRunning: "Running Game (/proc)",
+    noRunning: "No running RPG Maker MV/MZ game detected",
+    rescanRunning: "Refresh Running Games",
+    runningInjectedNeedRestart: "Injected (restart game once to connect)",
+    runningNotInjected: "Not injected (inject & restart game)",
     secGames: "Folder Scan (Manual)",
     customPath: "Extra scan folder (optional, e.g. /home/deck/Games)",
     scanning: "Scanning...",
-    scanFolders: "Scan Steam & Custom Folders",
-    scanHint: "Disk scanning is off by default. Click above if you want to manage all installed games.",
+    scanFolders: "Scan Steam, Shortcuts & Custom Folders",
+    scanHint: "Disk scanning is off by default. Click above to manage all installed games.",
     noGames: "No MV/MZ games found. Add a custom folder above for non-Steam games.",
     injectedDesc: "Injected (click to restore)",
     notInjectedDesc: "Not injected (click to inject)",
     btnUninject: "Uninject & Restore",
     btnInject: "Inject Bridge",
+    injectSuccessToast: "Injected! Please restart the game to take effect.",
+    uninjectSuccessToast: "Bridge removed & original plugins.js restored",
     secSettings: "Plugin Settings",
     language: "Language",
+    confirmOk: "Proceed",
+    confirmCancel: "Cancel",
+    warnAllItemsTitle: "Add +10 to ALL items in this category?",
+    warnAllItemsDesc: "This adds +10 of every entry (including hidden/key story items), which may spoil progression or break event triggers. Save your game first.",
+    warnTeleportTitle: "Confirm Map Teleport?",
+    warnTeleportDesc: "Teleporting may place you in locked story areas, black screens, or inside walls (enable No Clip if stuck). Save your game first.",
+    warnForceSaveTitle: "Force Open Save Menu?",
+    warnForceSaveDesc: "Saving during cutscenes or active events can softlock your save upon reload. Only use when you can move freely.",
+    warnSwitchTitle: "Modify Game Switch?",
+    warnSwitchDesc: "Changing internal switches can break main quest progression or skip events. Back up your save first.",
+    warnVarTitle: "Modify Game Variable?",
+    warnVarDesc: "Changing internal variables can cause unexpected values or broken story branches. Back up your save first.",
+    warnBattleWinTitle: "Force Instant Battle Win?",
+    warnBattleWinDesc: "Winning a scripted 'unwinnable' story battle may break event progression.",
     actionFailed: "Action Failed",
     gameNotReady: "Game save is not loaded yet",
     opFailed: "Operation Failed",
@@ -222,6 +439,7 @@ interface BridgeStatus {
   ok: boolean;
   connected?: boolean;
   inGame?: boolean;
+  inBattle?: boolean;
   engine?: string;
   gold?: number;
   mapId?: number;
@@ -233,7 +451,36 @@ interface BridgeStatus {
   noEncounter?: boolean;
   moveSpeed?: number;
   moveSpeedLocked?: boolean;
+  gameSpeed?: number;
   error?: string;
+}
+
+interface ActorData {
+  id: number;
+  name: string;
+  level: number;
+  exp: number;
+  hp: number;
+  mhp: number;
+  mp: number;
+  mmp: number;
+  atk: number;
+  def: number;
+  mat: number;
+  mdf: number;
+  agi: number;
+  luk: number;
+}
+
+interface CatalogItem {
+  id: number;
+  name: string;
+  qty: number;
+}
+
+interface MapEntry {
+  id: number;
+  name: string;
 }
 
 const scanRunningGames = callable<[], { ok: boolean; games: GameEntry[] }>("scan_running_games");
@@ -241,19 +488,55 @@ const scanGames = callable<[customDirs?: string[]], { ok: boolean; games: GameEn
 const injectGame = callable<[gamePath: string], { ok: boolean; message?: string; error?: string }>("inject_game");
 const uninjectGame = callable<[gamePath: string], { ok: boolean; message?: string; error?: string }>("uninject_game");
 const getBridgeStatus = callable<[], BridgeStatus>("bridge_status");
+const bridgeGet = callable<[endpoint: string], Record<string, unknown>>("bridge_get");
 const sendBridgeAction = callable<[payload: Record<string, unknown>], Record<string, unknown>>("bridge_action");
 
 function Content() {
   const [langSetting, setLangSetting] = useState<LangSetting>(getInitialLangSetting);
+  const [tab, setTab] = useState<TabKey>("quick");
   const [status, setStatus] = useState<BridgeStatus>({ ok: false, connected: false });
   const [runningGames, setRunningGames] = useState<GameEntry[]>([]);
   const [games, setGames] = useState<GameEntry[]>([]);
   const [hasScannedFolders, setHasScannedFolders] = useState(false);
   const [loadingGames, setLoadingGames] = useState(false);
   const [customPath, setCustomPath] = useState("");
+
+  // Quick tab state
+  const [goldAmount, setGoldAmount] = useState("10000");
+
+  // Party tab state
+  const [party, setParty] = useState<ActorData[]>([]);
+  const [selectedActorId, setSelectedActorId] = useState<number>(0);
+  const [actorForm, setActorForm] = useState({
+    level: "",
+    exp: "",
+    mhp: "",
+    mmp: "",
+    atk: "",
+    def: "",
+    mat: "",
+    mdf: "",
+    agi: "",
+    luk: "",
+  });
+
+  // Items tab state
+  const [itemCategory, setItemCategory] = useState<ItemCategory>("items");
+  const [catalog, setCatalog] = useState<CatalogItem[]>([]);
+  const [itemSearch, setItemSearch] = useState("");
+
+  // Adv tab state
+  const [maps, setMaps] = useState<MapEntry[]>([]);
+  const [selectedMapId, setSelectedMapId] = useState<number>(1);
+  const [tpX, setTpX] = useState("1");
+  const [tpY, setTpY] = useState("1");
   const [switchId, setSwitchId] = useState("1");
+  const [switchInfo, setSwitchInfo] = useState<{ name: string; value: boolean } | null>(null);
   const [varId, setVarId] = useState("1");
+  const [varInfo, setVarInfo] = useState<{ name: string; value: unknown } | null>(null);
   const [varVal, setVarVal] = useState("0");
+  const [variablesList, setVariablesList] = useState<{ id: number; name: string; value: unknown }[]>([]);
+  const [varSearch, setVarSearch] = useState("");
 
   const resolvedLang: Lang = langSetting === "auto" ? detectSystemLang() : langSetting;
   const t = I18N[resolvedLang];
@@ -265,6 +548,18 @@ function Content() {
     } catch {
       // ignore storage errors
     }
+  };
+
+  const confirmDangerous = (title: string, description: string, onConfirm: () => void) => {
+    showModal(
+      <ConfirmModal
+        strTitle={title}
+        strDescription={description}
+        strOKButtonText={t.confirmOk}
+        strCancelButtonText={t.confirmCancel}
+        onOK={onConfirm}
+      />
+    );
   };
 
   const refreshStatusAndRunning = useCallback(async () => {
@@ -293,11 +588,70 @@ function Content() {
     }
   }, [customPath]);
 
+  const loadParty = useCallback(async () => {
+    const res = await bridgeGet("/party");
+    if (res.ok && Array.isArray(res.members)) {
+      const list = res.members as ActorData[];
+      setParty(list);
+      if (list.length > 0) {
+        const target = list.find((a) => a.id === selectedActorId) || list[0];
+        setSelectedActorId(target.id);
+        setActorForm({
+          level: String(target.level),
+          exp: String(target.exp),
+          mhp: String(target.mhp),
+          mmp: String(target.mmp),
+          atk: String(target.atk),
+          def: String(target.def),
+          mat: String(target.mat),
+          mdf: String(target.mdf),
+          agi: String(target.agi),
+          luk: String(target.luk),
+        });
+      }
+    }
+  }, [selectedActorId]);
+
+  const loadCatalog = useCallback(async (cat: ItemCategory) => {
+    const res = await bridgeGet(`/catalog?type=${cat}`);
+    if (res.ok && Array.isArray(res.items)) {
+      setCatalog(res.items as CatalogItem[]);
+    }
+  }, []);
+
+  const loadMaps = useCallback(async () => {
+    const res = await bridgeGet("/maps");
+    if (res.ok && Array.isArray(res.maps)) {
+      const list = res.maps as MapEntry[];
+      setMaps(list);
+      if (list.length > 0 && !list.some((m) => m.id === selectedMapId)) {
+        setSelectedMapId(list[0].id);
+      }
+    }
+  }, [selectedMapId]);
+
+  const loadVariablesList = useCallback(async () => {
+    const res = await bridgeGet("/variables");
+    if (res.ok && Array.isArray(res.items)) {
+      setVariablesList(res.items as { id: number; name: string; value: unknown }[]);
+    }
+  }, []);
+
   useEffect(() => {
     refreshStatusAndRunning();
     const timer = setInterval(refreshStatusAndRunning, 2500);
     return () => clearInterval(timer);
   }, [refreshStatusAndRunning]);
+
+  useEffect(() => {
+    if (!status.inGame) return;
+    if (tab === "party") loadParty();
+    if (tab === "items") loadCatalog(itemCategory);
+    if (tab === "adv") {
+      if (maps.length === 0) loadMaps();
+      if (variablesList.length === 0) loadVariablesList();
+    }
+  }, [tab, status.inGame, itemCategory, loadParty, loadCatalog, loadMaps, loadVariablesList, maps.length, variablesList.length]);
 
   const runAction = async (payload: Record<string, unknown>, toastBody?: string) => {
     const res = await sendBridgeAction(payload);
@@ -306,11 +660,13 @@ function Content() {
         toaster.toast({ title: "RPGM Bridge", body: toastBody });
       }
       await refreshStatusAndRunning();
+      return res;
     } else {
       toaster.toast({
         title: t.actionFailed,
         body: String(res.error || t.gameNotReady),
       });
+      return res;
     }
   };
 
@@ -319,7 +675,7 @@ function Content() {
     if (res.ok) {
       toaster.toast({
         title: "RPGM Bridge",
-        body: res.message || (game.injected ? t.btnUninject : t.btnInject),
+        body: game.injected ? t.uninjectSuccessToast : t.injectSuccessToast,
       });
       await refreshStatusAndRunning();
       if (hasScannedFolders) {
@@ -330,36 +686,157 @@ function Content() {
     }
   };
 
+  const selectActorById = (id: number) => {
+    setSelectedActorId(id);
+    const target = party.find((a) => a.id === id);
+    if (target) {
+      setActorForm({
+        level: String(target.level),
+        exp: String(target.exp),
+        mhp: String(target.mhp),
+        mmp: String(target.mmp),
+        atk: String(target.atk),
+        def: String(target.def),
+        mat: String(target.mat),
+        mdf: String(target.mdf),
+        agi: String(target.agi),
+        luk: String(target.luk),
+      });
+    }
+  };
+
+  const filteredItems = useMemo(() => {
+    const kw = itemSearch.trim().toLowerCase();
+    const list = kw ? catalog.filter((it) => it.name.toLowerCase().includes(kw) || String(it.id) === kw) : catalog;
+    return list;
+  }, [catalog, itemSearch]);
+
+  const filteredVars = useMemo(() => {
+    const kw = varSearch.trim().toLowerCase();
+    return kw
+      ? variablesList.filter((v) => v.name.toLowerCase().includes(kw) || String(v.id) === kw)
+      : variablesList;
+  }, [variablesList, varSearch]);
+
+  const hasInjectedRunningWaitingRestart =
+    !status.connected && runningGames.some((g) => g.injected);
+
+  const tabItems: { key: TabKey; label: string }[] = [
+    { key: "quick", label: t.tabQuick },
+    { key: "party", label: t.tabParty },
+    { key: "items", label: t.tabItems },
+    { key: "adv", label: t.tabAdv },
+    { key: "manage", label: t.tabManage },
+  ];
+
   return (
     <>
-      {/* 區塊一：即時連線與修改控制 */}
-      <PanelSection title={t.secLive}>
+      {/* 固定頂部：連線狀態 + 重啟提醒 + 五大分頁切換 */}
+      <PanelSection>
         <PanelSectionRow>
-          <div style={{ fontSize: "13px", lineHeight: 1.5, padding: "4px 0" }}>
-            {t.statusLabel}
-            {status.connected ? (
-              status.inGame ? (
-                <span style={{ color: "#5ce65c", fontWeight: 600 }}>
-                  {t.statusConnected} ({status.engine})
-                </span>
+          <div style={{ fontSize: "12px", lineHeight: 1.5, padding: "2px 0" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              {status.connected ? (
+                status.inGame ? (
+                  <span style={{ color: "#5ce65c", fontWeight: 600 }}>
+                    {t.statusConnected} ({status.engine})
+                  </span>
+                ) : (
+                  <span style={{ color: "#f5c542", fontWeight: 600 }}>{t.statusWaitingSave}</span>
+                )
               ) : (
-                <span style={{ color: "#f5c542", fontWeight: 600 }}>
-                  {t.statusWaitingSave}
+                <span style={{ color: "#aaa" }}>{t.statusDisconnected}</span>
+              )}
+              {status.inBattle && (
+                <span
+                  style={{
+                    background: "#f5c542",
+                    color: "#000",
+                    padding: "1px 6px",
+                    borderRadius: "4px",
+                    fontWeight: 700,
+                    fontSize: "11px",
+                  }}
+                >
+                  {t.inBattleBadge}
                 </span>
-              )
-            ) : (
-              <span style={{ color: "#aaa" }}>{t.statusDisconnected}</span>
-            )}
+              )}
+            </div>
             {status.inGame && (
-              <div style={{ color: "#ccc", marginTop: "4px" }}>
-                {t.gold}: {status.gold} ｜ {t.map}: #{status.mapId} ({status.x}, {status.y})
+              <div style={{ color: "#ccc", marginTop: "2px" }}>
+                {t.gold}: {status.gold} ｜ {t.map}: #{status.mapId} ({status.x},{status.y})
+              </div>
+            )}
+            {hasInjectedRunningWaitingRestart && (
+              <div
+                style={{
+                  marginTop: "6px",
+                  padding: "6px 8px",
+                  borderRadius: "6px",
+                  background: "rgba(245, 197, 66, 0.16)",
+                  border: "1px solid #f5c542",
+                  color: "#f5c542",
+                  fontWeight: 600,
+                }}
+              >
+                {t.bannerNeedRestart}
               </div>
             )}
           </div>
         </PanelSectionRow>
 
-        {status.inGame && (
-          <>
+        <PanelSectionRow>
+          <Focusable
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
+              gap: "4px",
+              width: "100%",
+              padding: "2px 0",
+            }}
+            flow-children="horizontal"
+          >
+            {tabItems.map((item) => {
+              const active = tab === item.key;
+              return (
+                <DialogButton
+                  key={item.key}
+                  style={{
+                    minWidth: 0,
+                    padding: "6px 2px",
+                    fontSize: "11px",
+                    fontWeight: active ? 700 : 500,
+                    background: active ? "#1a9fff" : undefined,
+                    color: active ? "#fff" : undefined,
+                  }}
+                  onClick={() => setTab(item.key)}
+                >
+                  {item.label}
+                </DialogButton>
+              );
+            })}
+          </Focusable>
+        </PanelSectionRow>
+      </PanelSection>
+
+      {/* 未連線時，非管理分頁顯示引導 */}
+      {!status.inGame && tab !== "manage" && (
+        <PanelSection>
+          <PanelSectionRow>
+            <div style={{ fontSize: "12px", color: "#bbb", lineHeight: 1.5 }}>{t.notConnectedHint}</div>
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <ButtonItem layout="below" onClick={() => setTab("manage")}>
+              {t.goManage}
+            </ButtonItem>
+          </PanelSectionRow>
+        </PanelSection>
+      )}
+
+      {/* 分頁 1：常用 */}
+      {status.inGame && tab === "quick" && (
+        <>
+          <PanelSection title={t.secQuick}>
             <PanelSectionRow>
               <ButtonItem
                 layout="below"
@@ -370,21 +847,40 @@ function Content() {
             </PanelSectionRow>
 
             <PanelSectionRow>
-              <ButtonItem
-                layout="below"
-                onClick={() => runAction({ type: "add_gold", amount: 10000 }, t.addGold10k)}
-              >
-                {t.addGold10k}
-              </ButtonItem>
+              <TextField
+                label={t.customGoldLabel}
+                value={goldAmount}
+                onChange={(e) => setGoldAmount(e.target.value)}
+              />
             </PanelSectionRow>
-
             <PanelSectionRow>
-              <ButtonItem
-                layout="below"
-                onClick={() => runAction({ type: "add_gold", amount: 100000 }, t.addGold100k)}
+              <Focusable
+                style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px", width: "100%" }}
+                flow-children="horizontal"
               >
-                {t.addGold100k}
-              </ButtonItem>
+                <DialogButton
+                  style={{ minWidth: 0, padding: "8px 4px", fontSize: "12px" }}
+                  onClick={() =>
+                    runAction(
+                      { type: "add_gold", amount: Number(goldAmount || 0) },
+                      `${t.goldUpdated} (+${goldAmount})`
+                    )
+                  }
+                >
+                  {t.addGold}
+                </DialogButton>
+                <DialogButton
+                  style={{ minWidth: 0, padding: "8px 4px", fontSize: "12px" }}
+                  onClick={() =>
+                    runAction(
+                      { type: "set_gold", amount: Number(goldAmount || 0) },
+                      `${t.goldUpdated} (= ${goldAmount})`
+                    )
+                  }
+                >
+                  {t.setGold}
+                </DialogButton>
+              </Focusable>
             </PanelSectionRow>
 
             <PanelSectionRow>
@@ -416,7 +912,7 @@ function Content() {
 
             <PanelSectionRow>
               <SliderField
-                label={`${t.moveSpeed} (${status.moveSpeedLocked ? status.moveSpeed : t.defaultSpeed})`}
+                label={`${t.moveSpeed} (${status.moveSpeedLocked ? status.moveSpeed : t.defaultText})`}
                 description={t.moveSpeedDesc}
                 value={status.moveSpeedLocked ? Number(status.moveSpeed || 4) : 0}
                 min={0}
@@ -428,171 +924,560 @@ function Content() {
             </PanelSectionRow>
 
             <PanelSectionRow>
+              <SliderField
+                label={`${t.gameSpeed} (${status.gameSpeed || 1}x)`}
+                description={t.gameSpeedDesc}
+                value={Number(status.gameSpeed || 1)}
+                min={1}
+                max={5}
+                step={1}
+                showValue
+                onChange={(val) => runAction({ type: "set_game_speed", value: val })}
+              />
+            </PanelSectionRow>
+
+            <PanelSectionRow>
               <ButtonItem
                 layout="below"
-                onClick={() => runAction({ type: "open_save" }, t.openSaveToast)}
+                onClick={() =>
+                  confirmDangerous(t.warnForceSaveTitle, t.warnForceSaveDesc, () => {
+                    runAction({ type: "open_save" }, t.openSaveToast);
+                  })
+                }
               >
                 {t.openSave}
               </ButtonItem>
             </PanelSectionRow>
-          </>
-        )}
-      </PanelSection>
+          </PanelSection>
 
-      {/* 區塊二：目前執行中遊戲（透過 /proc 自動偵測） */}
-      <PanelSection title={t.secRunning}>
-        {runningGames.length === 0 ? (
-          <PanelSectionRow>
-            <div style={{ fontSize: "12px", color: "#aaa" }}>{t.noRunning}</div>
-          </PanelSectionRow>
-        ) : (
-          runningGames.map((g) => (
-            <PanelSectionRow key={g.path}>
-              <ButtonItem
-                layout="below"
-                label={`${g.name} [${g.engine}]`}
-                description={g.injected ? t.runningInjectedNeedRestart : t.runningNotInjected}
-                onClick={() => handleToggleInject(g)}
-              >
-                {g.injected ? t.btnUninject : t.btnInject}
-              </ButtonItem>
-            </PanelSectionRow>
-          ))
-        )}
-        <PanelSectionRow>
-          <ButtonItem layout="below" onClick={refreshStatusAndRunning}>
-            {t.rescanRunning}
-          </ButtonItem>
-        </PanelSectionRow>
-      </PanelSection>
+          {status.inBattle && (
+            <PanelSection title={t.secBattle}>
+              <PanelSectionRow>
+                <ButtonItem
+                  layout="below"
+                  onClick={() =>
+                    confirmDangerous(t.warnBattleWinTitle, t.warnBattleWinDesc, () => {
+                      runAction({ type: "battle_win" }, t.battleWin);
+                    })
+                  }
+                >
+                  {t.battleWin}
+                </ButtonItem>
+              </PanelSectionRow>
+              <PanelSectionRow>
+                <ButtonItem
+                  layout="below"
+                  onClick={() => runAction({ type: "battle_escape" }, t.battleEscape)}
+                >
+                  {t.battleEscape}
+                </ButtonItem>
+              </PanelSectionRow>
+              <PanelSectionRow>
+                <ButtonItem
+                  layout="below"
+                  onClick={() => runAction({ type: "enemy_hp_1" }, t.enemyHp1)}
+                >
+                  {t.enemyHp1}
+                </ButtonItem>
+              </PanelSectionRow>
+            </PanelSection>
+          )}
+        </>
+      )}
 
-      {/* 區塊三：開關 / 變數 */}
-      {status.inGame && (
-        <PanelSection title={t.secVars}>
+      {/* 分頁 2：角色 */}
+      {status.inGame && tab === "party" && (
+        <PanelSection title={t.secParty}>
           <PanelSectionRow>
-            <TextField
-              label={t.switchId}
-              value={switchId}
-              onChange={(e) => setSwitchId(e.target.value)}
-            />
-          </PanelSectionRow>
-          <PanelSectionRow>
-            <ButtonItem
-              layout="below"
-              onClick={() =>
-                runAction(
-                  { type: "set_switch", id: Number(switchId), value: true },
-                  `Switch #${switchId} -> ON`
-                )
-              }
-            >
-              {t.setOn}
-            </ButtonItem>
-          </PanelSectionRow>
-          <PanelSectionRow>
-            <ButtonItem
-              layout="below"
-              onClick={() =>
-                runAction(
-                  { type: "set_switch", id: Number(switchId), value: false },
-                  `Switch #${switchId} -> OFF`
-                )
-              }
-            >
-              {t.setOff}
+            <ButtonItem layout="below" onClick={loadParty}>
+              {t.loadParty}
             </ButtonItem>
           </PanelSectionRow>
 
-          <PanelSectionRow>
-            <TextField
-              label={t.varId}
-              value={varId}
-              onChange={(e) => setVarId(e.target.value)}
-            />
-          </PanelSectionRow>
-          <PanelSectionRow>
-            <TextField
-              label={t.varVal}
-              value={varVal}
-              onChange={(e) => setVarVal(e.target.value)}
-            />
-          </PanelSectionRow>
-          <PanelSectionRow>
-            <ButtonItem
-              layout="below"
-              onClick={() =>
-                runAction(
-                  {
-                    type: "set_variable",
-                    id: Number(varId),
-                    value: Number.isNaN(Number(varVal)) ? varVal : Number(varVal),
-                  },
-                  `Var #${varId} -> ${varVal}`
-                )
-              }
-            >
-              {t.writeVar}
-            </ButtonItem>
-          </PanelSectionRow>
+          {party.length > 0 && (
+            <>
+              <PanelSectionRow>
+                <DropdownItem
+                  label={t.selectActor}
+                  rgOptions={party.map((a) => ({ data: a.id, label: `${a.name} (Lv.${a.level})` }))}
+                  selectedOption={selectedActorId}
+                  onChange={(opt) => selectActorById(Number(opt.data))}
+                />
+              </PanelSectionRow>
+              <PanelSectionRow>
+                <TextField
+                  label={t.level}
+                  value={actorForm.level}
+                  onChange={(e) => setActorForm({ ...actorForm, level: e.target.value })}
+                />
+              </PanelSectionRow>
+              <PanelSectionRow>
+                <TextField
+                  label={t.exp}
+                  value={actorForm.exp}
+                  onChange={(e) => setActorForm({ ...actorForm, exp: e.target.value })}
+                />
+              </PanelSectionRow>
+              <PanelSectionRow>
+                <TextField
+                  label={t.mhp}
+                  value={actorForm.mhp}
+                  onChange={(e) => setActorForm({ ...actorForm, mhp: e.target.value })}
+                />
+              </PanelSectionRow>
+              <PanelSectionRow>
+                <TextField
+                  label={t.mmp}
+                  value={actorForm.mmp}
+                  onChange={(e) => setActorForm({ ...actorForm, mmp: e.target.value })}
+                />
+              </PanelSectionRow>
+              <PanelSectionRow>
+                <TextField
+                  label={t.atk}
+                  value={actorForm.atk}
+                  onChange={(e) => setActorForm({ ...actorForm, atk: e.target.value })}
+                />
+              </PanelSectionRow>
+              <PanelSectionRow>
+                <TextField
+                  label={t.def}
+                  value={actorForm.def}
+                  onChange={(e) => setActorForm({ ...actorForm, def: e.target.value })}
+                />
+              </PanelSectionRow>
+              <PanelSectionRow>
+                <TextField
+                  label={t.mat}
+                  value={actorForm.mat}
+                  onChange={(e) => setActorForm({ ...actorForm, mat: e.target.value })}
+                />
+              </PanelSectionRow>
+              <PanelSectionRow>
+                <TextField
+                  label={t.mdf}
+                  value={actorForm.mdf}
+                  onChange={(e) => setActorForm({ ...actorForm, mdf: e.target.value })}
+                />
+              </PanelSectionRow>
+              <PanelSectionRow>
+                <TextField
+                  label={t.agi}
+                  value={actorForm.agi}
+                  onChange={(e) => setActorForm({ ...actorForm, agi: e.target.value })}
+                />
+              </PanelSectionRow>
+              <PanelSectionRow>
+                <TextField
+                  label={t.luk}
+                  value={actorForm.luk}
+                  onChange={(e) => setActorForm({ ...actorForm, luk: e.target.value })}
+                />
+              </PanelSectionRow>
+              <PanelSectionRow>
+                <ButtonItem
+                  layout="below"
+                  onClick={async () => {
+                    await runAction(
+                      {
+                        type: "edit_actor",
+                        id: selectedActorId,
+                        level: Number(actorForm.level),
+                        exp: Number(actorForm.exp),
+                        mhp: Number(actorForm.mhp),
+                        mmp: Number(actorForm.mmp),
+                        atk: Number(actorForm.atk),
+                        def: Number(actorForm.def),
+                        mat: Number(actorForm.mat),
+                        mdf: Number(actorForm.mdf),
+                        agi: Number(actorForm.agi),
+                        luk: Number(actorForm.luk),
+                      },
+                      t.actorUpdated
+                    );
+                    await loadParty();
+                  }}
+                >
+                  {t.applyActor}
+                </ButtonItem>
+              </PanelSectionRow>
+            </>
+          )}
         </PanelSection>
       )}
 
-      {/* 區塊四：手動資料夾掃描（預設不自動執行） */}
-      <PanelSection title={t.secGames}>
-        <PanelSectionRow>
-          <TextField
-            label={t.customPath}
-            value={customPath}
-            onChange={(e) => setCustomPath(e.target.value)}
-          />
-        </PanelSectionRow>
-        <PanelSectionRow>
-          <ButtonItem layout="below" disabled={loadingGames} onClick={refreshGames}>
-            {loadingGames
-              ? t.scanning
-              : hasScannedFolders
-              ? `${t.scanFolders} (${games.length})`
-              : t.scanFolders}
-          </ButtonItem>
-        </PanelSectionRow>
-
-        {!hasScannedFolders && !loadingGames && (
+      {/* 分頁 3：道具 */}
+      {status.inGame && tab === "items" && (
+        <PanelSection title={t.secItems}>
           <PanelSectionRow>
-            <div style={{ fontSize: "12px", color: "#aaa" }}>{t.scanHint}</div>
+            <Focusable
+              style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "4px", width: "100%" }}
+              flow-children="horizontal"
+            >
+              {(["items", "weapons", "armors"] as ItemCategory[]).map((cat) => (
+                <DialogButton
+                  key={cat}
+                  style={{
+                    minWidth: 0,
+                    padding: "6px 2px",
+                    fontSize: "11px",
+                    background: itemCategory === cat ? "#1a9fff" : undefined,
+                    color: itemCategory === cat ? "#fff" : undefined,
+                  }}
+                  onClick={() => setItemCategory(cat)}
+                >
+                  {cat === "items" ? t.catItems : cat === "weapons" ? t.catWeapons : t.catArmors}
+                </DialogButton>
+              ))}
+            </Focusable>
           </PanelSectionRow>
-        )}
 
-        {hasScannedFolders && games.length === 0 && !loadingGames && (
           <PanelSectionRow>
-            <div style={{ fontSize: "12px", color: "#aaa" }}>{t.noGames}</div>
+            <TextField
+              label={t.searchItem}
+              value={itemSearch}
+              onChange={(e) => setItemSearch(e.target.value)}
+            />
           </PanelSectionRow>
-        )}
 
-        {games.map((g) => (
-          <PanelSectionRow key={g.path}>
+          <PanelSectionRow>
             <ButtonItem
               layout="below"
-              label={`${g.name} [${g.engine}]`}
-              description={g.injected ? t.injectedDesc : t.notInjectedDesc}
-              onClick={() => handleToggleInject(g)}
+              onClick={() =>
+                confirmDangerous(t.warnAllItemsTitle, t.warnAllItemsDesc, async () => {
+                  const res = await runAction(
+                    { type: "gain_all_items", category: itemCategory, amount: 10 },
+                    t.giveAll10
+                  );
+                  if (res.ok) await loadCatalog(itemCategory);
+                })
+              }
             >
-              {g.injected ? t.btnUninject : t.btnInject}
+              {t.giveAll10}
             </ButtonItem>
           </PanelSectionRow>
-        ))}
-      </PanelSection>
 
-      {/* 區塊五：外掛設定（語言切換） */}
-      <PanelSection title={t.secSettings}>
-        <PanelSectionRow>
-          <DropdownItem
-            label={t.language}
-            rgOptions={LANG_OPTIONS}
-            selectedOption={langSetting}
-            onChange={(option) => handleLangChange(option.data as LangSetting)}
-          />
-        </PanelSectionRow>
-      </PanelSection>
+          {filteredItems.length === 0 ? (
+            <PanelSectionRow>
+              <div style={{ fontSize: "12px", color: "#aaa" }}>{t.noItemsMatch}</div>
+            </PanelSectionRow>
+          ) : (
+            <>
+              {filteredItems.length > 25 && (
+                <PanelSectionRow>
+                  <div style={{ fontSize: "11px", color: "#aaa" }}>{t.itemsShownHint}</div>
+                </PanelSectionRow>
+              )}
+              {filteredItems.slice(0, 25).map((item) => (
+                <PanelSectionRow key={`${itemCategory}-${item.id}`}>
+                  <div style={{ width: "100%", padding: "4px 0" }}>
+                    <div style={{ fontSize: "12px", fontWeight: 600, marginBottom: "4px" }}>
+                      #{item.id} {item.name} ({t.owned}: {item.qty})
+                    </div>
+                    <Focusable
+                      style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "4px", width: "100%" }}
+                      flow-children="horizontal"
+                    >
+                      {[1, 10, 99].map((amt) => (
+                        <DialogButton
+                          key={amt}
+                          style={{ minWidth: 0, padding: "4px 2px", fontSize: "11px" }}
+                          onClick={async () => {
+                            const res = await runAction(
+                              { type: "gain_item", category: itemCategory, id: item.id, amount: amt },
+                              `${item.name} +${amt}`
+                            );
+                            if (res.ok) await loadCatalog(itemCategory);
+                          }}
+                        >
+                          +{amt}
+                        </DialogButton>
+                      ))}
+                    </Focusable>
+                  </div>
+                </PanelSectionRow>
+              ))}
+            </>
+          )}
+        </PanelSection>
+      )}
+
+      {/* 分頁 4：進階（傳送、開關、變數） */}
+      {status.inGame && tab === "adv" && (
+        <>
+          <PanelSection title={t.secTeleport}>
+            <PanelSectionRow>
+              <ButtonItem layout="below" onClick={loadMaps}>
+                {t.loadMaps} ({maps.length})
+              </ButtonItem>
+            </PanelSectionRow>
+            {maps.length > 0 && (
+              <>
+                <PanelSectionRow>
+                  <DropdownItem
+                    label={t.selectMap}
+                    rgOptions={maps.map((m) => ({ data: m.id, label: `#${m.id} ${m.name}` }))}
+                    selectedOption={selectedMapId}
+                    onChange={(opt) => setSelectedMapId(Number(opt.data))}
+                  />
+                </PanelSectionRow>
+                <PanelSectionRow>
+                  <TextField label={t.coordX} value={tpX} onChange={(e) => setTpX(e.target.value)} />
+                </PanelSectionRow>
+                <PanelSectionRow>
+                  <TextField label={t.coordY} value={tpY} onChange={(e) => setTpY(e.target.value)} />
+                </PanelSectionRow>
+                <PanelSectionRow>
+                  <ButtonItem
+                    layout="below"
+                    onClick={() =>
+                      confirmDangerous(t.warnTeleportTitle, t.warnTeleportDesc, () => {
+                        runAction(
+                          { type: "teleport", mapId: selectedMapId, x: Number(tpX), y: Number(tpY) },
+                          `Teleport -> #${selectedMapId} (${tpX}, ${tpY})`
+                        );
+                      })
+                    }
+                  >
+                    {t.teleportBtn}
+                  </ButtonItem>
+                </PanelSectionRow>
+              </>
+            )}
+          </PanelSection>
+
+          <PanelSection title={t.secSwitchVar}>
+            <PanelSectionRow>
+              <TextField
+                label={t.switchId}
+                value={switchId}
+                onChange={(e) => setSwitchId(e.target.value)}
+              />
+            </PanelSectionRow>
+            <PanelSectionRow>
+              <ButtonItem
+                layout="below"
+                onClick={async () => {
+                  const res = await sendBridgeAction({ type: "get_switch", id: Number(switchId) });
+                  if (res.ok) {
+                    setSwitchInfo({ name: String(res.name || ""), value: Boolean(res.value) });
+                  }
+                }}
+              >
+                {t.querySwitch}
+              </ButtonItem>
+            </PanelSectionRow>
+            {switchInfo && (
+              <PanelSectionRow>
+                <div style={{ fontSize: "12px", color: "#ccc" }}>
+                  #{switchId} {switchInfo.name || "(無名稱)"} ：{" "}
+                  <strong style={{ color: switchInfo.value ? "#5ce65c" : "#aaa" }}>
+                    {switchInfo.value ? "ON" : "OFF"}
+                  </strong>
+                </div>
+              </PanelSectionRow>
+            )}
+            <PanelSectionRow>
+              <Focusable
+                style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px", width: "100%" }}
+                flow-children="horizontal"
+              >
+                <DialogButton
+                  style={{ minWidth: 0, padding: "8px 4px", fontSize: "12px" }}
+                  onClick={() =>
+                    confirmDangerous(t.warnSwitchTitle, t.warnSwitchDesc, async () => {
+                      const res = await runAction(
+                        { type: "set_switch", id: Number(switchId), value: true },
+                        `Switch #${switchId} -> ON`
+                      );
+                      if (res.ok) setSwitchInfo((prev) => ({ name: prev?.name || "", value: true }));
+                    })
+                  }
+                >
+                  {t.setOn}
+                </DialogButton>
+                <DialogButton
+                  style={{ minWidth: 0, padding: "8px 4px", fontSize: "12px" }}
+                  onClick={() =>
+                    confirmDangerous(t.warnSwitchTitle, t.warnSwitchDesc, async () => {
+                      const res = await runAction(
+                        { type: "set_switch", id: Number(switchId), value: false },
+                        `Switch #${switchId} -> OFF`
+                      );
+                      if (res.ok) setSwitchInfo((prev) => ({ name: prev?.name || "", value: false }));
+                    })
+                  }
+                >
+                  {t.setOff}
+                </DialogButton>
+              </Focusable>
+            </PanelSectionRow>
+
+            <PanelSectionRow>
+              <TextField label={t.varId} value={varId} onChange={(e) => setVarId(e.target.value)} />
+            </PanelSectionRow>
+            <PanelSectionRow>
+              <ButtonItem
+                layout="below"
+                onClick={async () => {
+                  const res = await sendBridgeAction({ type: "get_variable", id: Number(varId) });
+                  if (res.ok) {
+                    setVarInfo({ name: String(res.name || ""), value: res.value });
+                    setVarVal(String(res.value ?? 0));
+                  }
+                }}
+              >
+                {t.queryVar}
+              </ButtonItem>
+            </PanelSectionRow>
+            {varInfo && (
+              <PanelSectionRow>
+                <div style={{ fontSize: "12px", color: "#ccc" }}>
+                  #{varId} {varInfo.name || "(無名稱)"} ：<strong>{String(varInfo.value)}</strong>
+                </div>
+              </PanelSectionRow>
+            )}
+            <PanelSectionRow>
+              <TextField label={t.varVal} value={varVal} onChange={(e) => setVarVal(e.target.value)} />
+            </PanelSectionRow>
+            <PanelSectionRow>
+              <ButtonItem
+                layout="below"
+                onClick={() =>
+                  confirmDangerous(t.warnVarTitle, t.warnVarDesc, async () => {
+                    const parsed = Number.isNaN(Number(varVal)) ? varVal : Number(varVal);
+                    const res = await runAction(
+                      { type: "set_variable", id: Number(varId), value: parsed },
+                      `Var #${varId} -> ${varVal}`
+                    );
+                    if (res.ok) {
+                      setVarInfo((prev) => ({ name: prev?.name || "", value: parsed }));
+                      await loadVariablesList();
+                    }
+                  })
+                }
+              >
+                {t.writeVar}
+              </ButtonItem>
+            </PanelSectionRow>
+
+            <PanelSectionRow>
+              <ButtonItem layout="below" onClick={loadVariablesList}>
+                {t.loadVarsList} ({variablesList.length})
+              </ButtonItem>
+            </PanelSectionRow>
+            <PanelSectionRow>
+              <TextField
+                label={t.searchVarPlaceholder}
+                value={varSearch}
+                onChange={(e) => setVarSearch(e.target.value)}
+              />
+            </PanelSectionRow>
+            {filteredVars.slice(0, 20).map((v) => (
+              <PanelSectionRow key={`var-${v.id}`}>
+                <ButtonItem
+                  layout="below"
+                  label={`#${v.id} ${v.name}`}
+                  description={`= ${String(v.value)}`}
+                  onClick={() => {
+                    setVarId(String(v.id));
+                    setVarInfo({ name: v.name, value: v.value });
+                    setVarVal(String(v.value ?? 0));
+                  }}
+                >
+                  #{v.id} ({String(v.value)})
+                </ButtonItem>
+              </PanelSectionRow>
+            ))}
+          </PanelSection>
+        </>
+      )}
+
+      {/* 分頁 5：管理（執行中偵測、手動資料夾掃描、語言） */}
+      {tab === "manage" && (
+        <>
+          <PanelSection title={t.secRunning}>
+            {runningGames.length === 0 ? (
+              <PanelSectionRow>
+                <div style={{ fontSize: "12px", color: "#aaa" }}>{t.noRunning}</div>
+              </PanelSectionRow>
+            ) : (
+              runningGames.map((g) => (
+                <PanelSectionRow key={g.path}>
+                  <ButtonItem
+                    layout="below"
+                    label={`${g.name} [${g.engine}]`}
+                    description={g.injected ? t.runningInjectedNeedRestart : t.runningNotInjected}
+                    onClick={() => handleToggleInject(g)}
+                  >
+                    {g.injected ? t.btnUninject : t.btnInject}
+                  </ButtonItem>
+                </PanelSectionRow>
+              ))
+            )}
+            <PanelSectionRow>
+              <ButtonItem layout="below" onClick={refreshStatusAndRunning}>
+                {t.rescanRunning}
+              </ButtonItem>
+            </PanelSectionRow>
+          </PanelSection>
+
+          <PanelSection title={t.secGames}>
+            <PanelSectionRow>
+              <TextField
+                label={t.customPath}
+                value={customPath}
+                onChange={(e) => setCustomPath(e.target.value)}
+              />
+            </PanelSectionRow>
+            <PanelSectionRow>
+              <ButtonItem layout="below" disabled={loadingGames} onClick={refreshGames}>
+                {loadingGames
+                  ? t.scanning
+                  : hasScannedFolders
+                  ? `${t.scanFolders} (${games.length})`
+                  : t.scanFolders}
+              </ButtonItem>
+            </PanelSectionRow>
+
+            {!hasScannedFolders && !loadingGames && (
+              <PanelSectionRow>
+                <div style={{ fontSize: "12px", color: "#aaa" }}>{t.scanHint}</div>
+              </PanelSectionRow>
+            )}
+
+            {hasScannedFolders && games.length === 0 && !loadingGames && (
+              <PanelSectionRow>
+                <div style={{ fontSize: "12px", color: "#aaa" }}>{t.noGames}</div>
+              </PanelSectionRow>
+            )}
+
+            {games.map((g) => (
+              <PanelSectionRow key={g.path}>
+                <ButtonItem
+                  layout="below"
+                  label={`${g.name} [${g.engine}]`}
+                  description={g.injected ? t.injectedDesc : t.notInjectedDesc}
+                  onClick={() => handleToggleInject(g)}
+                >
+                  {g.injected ? t.btnUninject : t.btnInject}
+                </ButtonItem>
+              </PanelSectionRow>
+            ))}
+          </PanelSection>
+
+          <PanelSection title={t.secSettings}>
+            <PanelSectionRow>
+              <DropdownItem
+                label={t.language}
+                rgOptions={LANG_OPTIONS}
+                selectedOption={langSetting}
+                onChange={(option) => handleLangChange(option.data as LangSetting)}
+              />
+            </PanelSectionRow>
+          </PanelSection>
+        </>
+      )}
     </>
   );
 }

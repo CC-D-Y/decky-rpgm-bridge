@@ -14,7 +14,6 @@
     "use strict";
 
     if (typeof require !== "function") {
-        // Not running in NW.js / Node.js context
         return;
     }
 
@@ -26,9 +25,10 @@
         noClip: false,
         noEncounter: false,
         lockedMoveSpeed: null,
+        gameSpeed: 1,
     };
 
-    // Guard hooks (idempotent)
+    // 1. Player hooks (No Clip, Move Speed, No Encounter)
     if (typeof Game_Player !== "undefined") {
         const _Game_Player_isThrough = Game_Player.prototype.isThrough;
         Game_Player.prototype.isThrough = function () {
@@ -49,11 +49,23 @@
         };
     }
 
+    // 2. God Mode hook
     if (typeof Game_Actor !== "undefined") {
         const _Game_Actor_gainHp = Game_Actor.prototype.gainHp;
         Game_Actor.prototype.gainHp = function (value) {
             if (state.godMode && value < 0) return;
             return _Game_Actor_gainHp.call(this, value);
+        };
+    }
+
+    // 3. Game Speed hook (supports both MV updateMain and MZ updateMain)
+    if (typeof SceneManager !== "undefined" && typeof SceneManager.updateScene === "function") {
+        const _SceneManager_updateScene = SceneManager.updateScene;
+        SceneManager.updateScene = function () {
+            const mult = Math.max(1, Math.min(5, Math.trunc(state.gameSpeed || 1)));
+            for (let i = 0; i < mult; i++) {
+                _SceneManager_updateScene.call(this);
+            }
         };
     }
 
@@ -68,21 +80,31 @@
         );
     }
 
+    function isInBattle() {
+        return (
+            typeof $gameParty !== "undefined" &&
+            $gameParty !== null &&
+            typeof $gameParty.inBattle === "function" &&
+            Boolean($gameParty.inBattle())
+        );
+    }
+
     function getStatus() {
+        const engine = typeof Utils !== "undefined" && Utils.RPGMAKER_NAME ? Utils.RPGMAKER_NAME : "MV/MZ";
         if (!isGameReady()) {
             return {
                 ok: true,
                 connected: true,
                 inGame: false,
-                engine: typeof Utils !== "undefined" && Utils.RPGMAKER_NAME ? Utils.RPGMAKER_NAME : "MV/MZ",
+                engine,
             };
         }
 
-        const engine = typeof Utils !== "undefined" && Utils.RPGMAKER_NAME ? Utils.RPGMAKER_NAME : "MV/MZ";
         return {
             ok: true,
             connected: true,
             inGame: true,
+            inBattle: isInBattle(),
             engine,
             gold: $gameParty.gold(),
             mapId: $gameMap.mapId(),
@@ -94,13 +116,102 @@
             noEncounter: state.noEncounter,
             moveSpeed: state.lockedMoveSpeed !== null ? state.lockedMoveSpeed : $gamePlayer.moveSpeed(),
             moveSpeedLocked: state.lockedMoveSpeed !== null,
+            gameSpeed: state.gameSpeed,
         };
+    }
+
+    function getParty() {
+        if (!isGameReady()) return { ok: false, error: "Game save is not loaded yet." };
+        const members = $gameParty.members().map((actor) => ({
+            id: actor.actorId(),
+            name: actor.name(),
+            level: actor.level,
+            exp: typeof actor.currentExp === "function" ? actor.currentExp() : 0,
+            hp: actor.hp,
+            mhp: actor.mhp,
+            mp: actor.mp,
+            mmp: actor.mmp,
+            atk: actor.atk,
+            def: actor.def,
+            mat: actor.mat,
+            mdf: actor.mdf,
+            agi: actor.agi,
+            luk: actor.luk,
+        }));
+        return { ok: true, members };
+    }
+
+    function getCatalog(category) {
+        if (!isGameReady()) return { ok: false, error: "Game save is not loaded yet." };
+        let source = null;
+        if (category === "items" && typeof $dataItems !== "undefined") source = $dataItems;
+        else if (category === "weapons" && typeof $dataWeapons !== "undefined") source = $dataWeapons;
+        else if (category === "armors" && typeof $dataArmors !== "undefined") source = $dataArmors;
+        if (!Array.isArray(source)) return { ok: false, error: "Invalid catalog category" };
+
+        const list = [];
+        for (let i = 1; i < source.length; i++) {
+            const item = source[i];
+            if (!item || !item.name || !String(item.name).trim()) continue;
+            list.push({
+                id: item.id,
+                name: String(item.name).trim(),
+                qty: $gameParty.numItems(item),
+            });
+        }
+        return { ok: true, category, items: list };
+    }
+
+    function getSwitchesList() {
+        if (!isGameReady()) return { ok: false, error: "Game save is not loaded yet." };
+        const names =
+            typeof $dataSystem !== "undefined" && $dataSystem && Array.isArray($dataSystem.switches)
+                ? $dataSystem.switches
+                : [];
+        const list = [];
+        for (let i = 1; i < names.length; i++) {
+            const name = names[i] ? String(names[i]).trim() : "";
+            if (!name) continue;
+            list.push({ id: i, name, value: Boolean($gameSwitches.value(i)) });
+        }
+        return { ok: true, items: list };
+    }
+
+    function getVariablesList() {
+        if (!isGameReady()) return { ok: false, error: "Game save is not loaded yet." };
+        const names =
+            typeof $dataSystem !== "undefined" && $dataSystem && Array.isArray($dataSystem.variables)
+                ? $dataSystem.variables
+                : [];
+        const list = [];
+        for (let i = 1; i < names.length; i++) {
+            const name = names[i] ? String(names[i]).trim() : "";
+            if (!name) continue;
+            list.push({ id: i, name, value: $gameVariables.value(i) });
+        }
+        return { ok: true, items: list };
+    }
+
+    function getMaps() {
+        if (!isGameReady()) return { ok: false, error: "Game save is not loaded yet." };
+        if (typeof $dataMapInfos === "undefined" || !Array.isArray($dataMapInfos)) {
+            return { ok: false, error: "$dataMapInfos unavailable" };
+        }
+        const maps = [];
+        for (let i = 1; i < $dataMapInfos.length; i++) {
+            const info = $dataMapInfos[i];
+            if (!info || !info.name) continue;
+            maps.push({
+                id: info.id,
+                name: String(info.name).trim(),
+            });
+        }
+        return { ok: true, maps };
     }
 
     function handleAction(payload) {
         const type = payload && payload.type;
         if (!type) return { ok: false, error: "Missing action type" };
-
         if (!isGameReady() && type !== "ping") {
             return { ok: false, error: "Game save is not loaded yet." };
         }
@@ -150,7 +261,7 @@
 
             case "set_move_speed": {
                 const speed = payload.value;
-                if (speed === null || speed === undefined || speed === 0) {
+                if (speed === null || speed === undefined || Number(speed) === 0) {
                     state.lockedMoveSpeed = null;
                 } else {
                     const num = Math.max(1, Math.min(8, Number(speed)));
@@ -164,6 +275,12 @@
                 };
             }
 
+            case "set_game_speed": {
+                const mult = Math.max(1, Math.min(5, Math.trunc(Number(payload.value || 1))));
+                state.gameSpeed = mult;
+                return { ok: true, gameSpeed: state.gameSpeed };
+            }
+
             case "open_save": {
                 if (typeof SceneManager !== "undefined" && typeof Scene_Save !== "undefined") {
                     SceneManager.push(Scene_Save);
@@ -172,25 +289,161 @@
                 return { ok: false, error: "Scene_Save unavailable" };
             }
 
+            case "battle_win": {
+                if (!isInBattle() || typeof $gameTroop === "undefined") {
+                    return { ok: false, error: "Not in battle" };
+                }
+                $gameTroop.aliveMembers().forEach((enemy) => {
+                    enemy.setHp(0);
+                    if (typeof enemy.performCollapse === "function") enemy.performCollapse();
+                });
+                if (typeof BattleManager !== "undefined" && typeof BattleManager.checkBattleEnd === "function") {
+                    BattleManager.checkBattleEnd();
+                }
+                return { ok: true };
+            }
+
+            case "battle_escape": {
+                if (!isInBattle() || typeof BattleManager === "undefined") {
+                    return { ok: false, error: "Not in battle" };
+                }
+                if (typeof BattleManager.processAbort === "function") {
+                    BattleManager.processAbort();
+                    return { ok: true };
+                }
+                return { ok: false, error: "Escape unavailable" };
+            }
+
+            case "enemy_hp_1": {
+                if (!isInBattle() || typeof $gameTroop === "undefined") {
+                    return { ok: false, error: "Not in battle" };
+                }
+                $gameTroop.aliveMembers().forEach((enemy) => {
+                    enemy.setHp(1);
+                });
+                return { ok: true };
+            }
+
+            case "edit_actor": {
+                const actorId = Math.trunc(Number(payload.id || 0));
+                const actor = typeof $gameActors !== "undefined" ? $gameActors.actor(actorId) : null;
+                if (!actor) return { ok: false, error: "Actor not found" };
+
+                if (payload.level !== undefined && Number.isFinite(Number(payload.level))) {
+                    const targetLv = Math.max(1, Math.min(actor.maxLevel ? actor.maxLevel() : 99, Math.trunc(Number(payload.level))));
+                    if (typeof actor.changeLevel === "function") {
+                        actor.changeLevel(targetLv, false);
+                    }
+                }
+                if (payload.exp !== undefined && Number.isFinite(Number(payload.exp))) {
+                    const targetExp = Math.max(0, Math.trunc(Number(payload.exp)));
+                    if (typeof actor.changeExp === "function") {
+                        actor.changeExp(targetExp, false);
+                    }
+                }
+
+                // Param indices: 0=mhp, 1=mmp, 2=atk, 3=def, 4=mat, 5=mdf, 6=agi, 7=luk
+                const paramMap = [
+                    ["mhp", 0],
+                    ["mmp", 1],
+                    ["atk", 2],
+                    ["def", 3],
+                    ["mat", 4],
+                    ["mdf", 5],
+                    ["agi", 6],
+                    ["luk", 7],
+                ];
+                paramMap.forEach(([key, idx]) => {
+                    if (payload[key] !== undefined && Number.isFinite(Number(payload[key]))) {
+                        const desired = Math.max(1, Math.trunc(Number(payload[key])));
+                        const current = actor.param(idx);
+                        const delta = desired - current;
+                        if (delta !== 0 && typeof actor.addParam === "function") {
+                            actor.addParam(idx, delta);
+                        }
+                    }
+                });
+                actor.refresh();
+                return { ok: true };
+            }
+
+            case "gain_item": {
+                const category = payload.category;
+                const id = Math.trunc(Number(payload.id || 0));
+                const amount = Math.trunc(Number(payload.amount || 0));
+                let source = null;
+                if (category === "items") source = $dataItems;
+                else if (category === "weapons") source = $dataWeapons;
+                else if (category === "armors") source = $dataArmors;
+                const item = Array.isArray(source) ? source[id] : null;
+                if (!item) return { ok: false, error: "Item not found" };
+                $gameParty.gainItem(item, amount);
+                return { ok: true, id, qty: $gameParty.numItems(item) };
+            }
+
+            case "gain_all_items": {
+                const category = payload.category;
+                const amount = Math.max(1, Math.min(99, Math.trunc(Number(payload.amount || 10))));
+                let source = null;
+                if (category === "items") source = $dataItems;
+                else if (category === "weapons") source = $dataWeapons;
+                else if (category === "armors") source = $dataArmors;
+                if (!Array.isArray(source)) return { ok: false, error: "Invalid category" };
+                let count = 0;
+                for (let i = 1; i < source.length; i++) {
+                    const item = source[i];
+                    if (item && item.name && String(item.name).trim()) {
+                        $gameParty.gainItem(item, amount);
+                        count++;
+                    }
+                }
+                return { ok: true, count };
+            }
+
+            case "teleport": {
+                const mapId = Math.max(1, Math.trunc(Number(payload.mapId || 1)));
+                const x = Math.max(0, Math.trunc(Number(payload.x ?? 1)));
+                const y = Math.max(0, Math.trunc(Number(payload.y ?? 1)));
+                if (isInBattle()) {
+                    return { ok: false, error: "Cannot teleport during battle" };
+                }
+                $gamePlayer.reserveTransfer(mapId, x, y, 0, 0);
+                return { ok: true, mapId, x, y };
+            }
+
             case "get_switch": {
-                const id = Math.trunc(Number(payload.id || 1));
-                return { ok: true, id, value: Boolean($gameSwitches.value(id)) };
+                const id = Math.max(1, Math.trunc(Number(payload.id || 1)));
+                const name =
+                    typeof $dataSystem !== "undefined" &&
+                    $dataSystem &&
+                    Array.isArray($dataSystem.switches) &&
+                    $dataSystem.switches[id]
+                        ? String($dataSystem.switches[id])
+                        : "";
+                return { ok: true, id, name, value: Boolean($gameSwitches.value(id)) };
             }
 
             case "set_switch": {
-                const id = Math.trunc(Number(payload.id || 1));
+                const id = Math.max(1, Math.trunc(Number(payload.id || 1)));
                 const value = Boolean(payload.value);
                 $gameSwitches.setValue(id, value);
                 return { ok: true, id, value: Boolean($gameSwitches.value(id)) };
             }
 
             case "get_variable": {
-                const id = Math.trunc(Number(payload.id || 1));
-                return { ok: true, id, value: $gameVariables.value(id) };
+                const id = Math.max(1, Math.trunc(Number(payload.id || 1)));
+                const name =
+                    typeof $dataSystem !== "undefined" &&
+                    $dataSystem &&
+                    Array.isArray($dataSystem.variables) &&
+                    $dataSystem.variables[id]
+                        ? String($dataSystem.variables[id])
+                        : "";
+                return { ok: true, id, name, value: $gameVariables.value(id) };
             }
 
             case "set_variable": {
-                const id = Math.trunc(Number(payload.id || 1));
+                const id = Math.max(1, Math.trunc(Number(payload.id || 1)));
                 const value = payload.value;
                 $gameVariables.setValue(id, value);
                 return { ok: true, id, value: $gameVariables.value(id) };
@@ -206,29 +459,37 @@
         res.writeHead(statusCode, {
             "Content-Type": "application/json; charset=utf-8",
             "Content-Length": Buffer.byteLength(body),
-            "Access-Control-Allow-Origin": "*",
         });
         res.end(body);
     }
 
     try {
-        // Avoid spawning duplicate servers on reload
         if (window.__deckyRpgmBridgeServer) {
             return;
         }
 
         const http = require("http");
         const server = http.createServer((req, res) => {
-            if (req.method === "GET" && req.url === "/status") {
+            const urlObj = new URL(req.url || "/", `http://${HOST}:${PORT}`);
+            const pathname = urlObj.pathname;
+
+            if (req.method === "GET") {
                 try {
-                    sendJson(res, 200, getStatus());
+                    if (pathname === "/status") return sendJson(res, 200, getStatus());
+                    if (pathname === "/party") return sendJson(res, 200, getParty());
+                    if (pathname === "/maps") return sendJson(res, 200, getMaps());
+                    if (pathname === "/switches") return sendJson(res, 200, getSwitchesList());
+                    if (pathname === "/variables") return sendJson(res, 200, getVariablesList());
+                    if (pathname === "/catalog") {
+                        const cat = urlObj.searchParams.get("type") || "items";
+                        return sendJson(res, 200, getCatalog(cat));
+                    }
                 } catch (err) {
-                    sendJson(res, 500, { ok: false, error: String(err) });
+                    return sendJson(res, 500, { ok: false, error: String(err) });
                 }
-                return;
             }
 
-            if (req.method === "POST" && req.url === "/action") {
+            if (req.method === "POST" && pathname === "/action") {
                 let raw = "";
                 req.on("data", (chunk) => {
                     raw += chunk;

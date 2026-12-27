@@ -69,6 +69,31 @@ def _parse_steam_library_folders() -> List[Path]:
         except Exception as err:
             decky.logger.warning(f"Failed parsing {vdf}: {err}")
 
+    # Parse Steam non-Steam game shortcuts (shortcuts.vdf)
+    for base in steam_candidates:
+        userdata_dir = base / "userdata"
+        if not userdata_dir.is_dir():
+            continue
+        try:
+            for user_dir in userdata_dir.iterdir():
+                sc_vdf = user_dir / "config" / "shortcuts.vdf"
+                if not sc_vdf.is_file():
+                    continue
+                raw = sc_vdf.read_bytes()
+                # Extract Unix paths inside binary VDF (e.g. /home/deck/... or /run/media/...)
+                for match in re.findall(rb"/(?:home|run/media)[^\x00\"\r\n]{3,260}", raw):
+                    try:
+                        decoded = match.decode("utf-8", errors="ignore").strip().strip('"')
+                        p = Path(decoded)
+                        if p.is_file():
+                            roots.append(p.parent)
+                        elif p.is_dir():
+                            roots.append(p)
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+
     # Common SD card / custom non-Steam RPG folders on Steam Deck
     extra_candidates = [
         home / "Games",
@@ -362,6 +387,12 @@ class Plugin:
     async def bridge_status(self) -> Dict[str, Any]:
         """Check whether an injected RPG Maker game is currently running and reachable."""
         return await asyncio.to_thread(_http_request, "GET", "/status", None)
+
+    async def bridge_get(self, endpoint: str) -> Dict[str, Any]:
+        """Generic GET proxy for /party, /maps, /catalog?type=..."""
+        if not endpoint.startswith("/"):
+            endpoint = "/" + endpoint
+        return await asyncio.to_thread(_http_request, "GET", endpoint, None)
 
     async def bridge_action(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         """Forward a control action to the running RPG Maker game."""
