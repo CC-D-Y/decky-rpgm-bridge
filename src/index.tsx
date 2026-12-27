@@ -126,8 +126,11 @@ const I18N: Record<Lang, Record<string, string>> = {
     noPinnedVars: "尚未加入自訂數值，可在下方搜尋遊戲變數加入此角色。",
     btnSaveVal: "寫入",
     btnRemove: "刪除",
-    addPinnedSearch: "搜尋變數加入此角色（或直接輸入 ID）",
+    addPinnedSearch: "搜尋變數名稱、ID 或輸入數值（如 170）",
     btnAddById: "依輸入的變數 ID 加入",
+    btnSearchByValue: "依目前數值反查全部變數（含未命名）",
+    valueMatchCount: "符合該數值的變數",
+    noValueMatch: "找不到目前數值等於此數字的變數",
     btnAddVar: "＋ 加入",
     pinnedAdded: "已加入到此角色",
     pinnedRemoved: "已從此角色移除",
@@ -263,8 +266,11 @@ const I18N: Record<Lang, Record<string, string>> = {
     noPinnedVars: "尚未加入自定义数值，可在下方搜索游戏变量加入此角色。",
     btnSaveVal: "写入",
     btnRemove: "删除",
-    addPinnedSearch: "搜索变量加入此角色（或直接输入 ID）",
+    addPinnedSearch: "搜索变量名称、ID 或输入数值（如 170）",
     btnAddById: "按输入的变量 ID 加入",
+    btnSearchByValue: "按当前数值反查全部变量（含未命名）",
+    valueMatchCount: "符合该数值的变量",
+    noValueMatch: "找不到当前数值等于此数字的变量",
     btnAddVar: "＋ 加入",
     pinnedAdded: "已加入到此角色",
     pinnedRemoved: "已从此角色移除",
@@ -395,8 +401,11 @@ const I18N: Record<Lang, Record<string, string>> = {
     noPinnedVars: "No pinned stats yet. Search game variables below to add one to this actor.",
     btnSaveVal: "Set",
     btnRemove: "Remove",
-    addPinnedSearch: "Search variable to add (or type ID)",
+    addPinnedSearch: "Search name, ID, or current value (e.g. 170)",
     btnAddById: "Add by Variable ID",
+    btnSearchByValue: "Find ALL variables with exact value",
+    valueMatchCount: "Variables matching value",
+    noValueMatch: "No variables currently have this exact value",
     btnAddVar: "+ Add",
     pinnedAdded: "Added to actor",
     pinnedRemoved: "Removed from actor",
@@ -564,7 +573,8 @@ function Content() {
   const [customPath, setCustomPath] = useState("");
 
   // Quick tab state
-  const [goldAmount, setGoldAmount] = useState("10000");
+  const [goldAmount, setGoldAmount] = useState("");
+  const [goldInitialized, setGoldInitialized] = useState(false);
 
   // Party tab state
   const [party, setParty] = useState<ActorData[]>([]);
@@ -585,6 +595,7 @@ function Content() {
   const [pinnedMap, setPinnedMap] = useState<PinnedVarsMap>(loadPinnedVars);
   const [pinnedEdits, setPinnedEdits] = useState<Record<number, string>>({});
   const [pinSearch, setPinSearch] = useState("");
+  const [valueSearchResults, setValueSearchResults] = useState<{ id: number; name: string; value: unknown }[] | null>(null);
 
   // Items tab state
   const [itemCategory, setItemCategory] = useState<ItemCategory>("items");
@@ -632,6 +643,17 @@ function Content() {
     try {
       const [statusRes, runningRes] = await Promise.all([getBridgeStatus(), scanRunningGames()]);
       setStatus(statusRes);
+      if (statusRes.inGame && statusRes.gold !== undefined) {
+        setGoldInitialized((prev) => {
+          if (!prev) {
+            setGoldAmount(String(statusRes.gold));
+            return true;
+          }
+          return prev;
+        });
+      } else if (!statusRes.inGame) {
+        setGoldInitialized(false);
+      }
       if (runningRes.ok) {
         setRunningGames(runningRes.games);
       }
@@ -705,6 +727,18 @@ function Content() {
     const res = await bridgeGet("/variables");
     if (res.ok && Array.isArray(res.items)) {
       setVariablesList(res.items as { id: number; name: string; value: unknown }[]);
+    }
+  }, []);
+
+  const searchVariablesByValue = useCallback(async (valStr: string) => {
+    const trimmed = valStr.trim();
+    if (!trimmed) {
+      setValueSearchResults(null);
+      return;
+    }
+    const res = await bridgeGet(`/variables?value=${encodeURIComponent(trimmed)}`);
+    if (res.ok && Array.isArray(res.items)) {
+      setValueSearchResults(res.items as { id: number; name: string; value: unknown }[]);
     }
   }, []);
 
@@ -980,23 +1014,25 @@ function Content() {
               >
                 <DialogButton
                   style={{ minWidth: 0, padding: "8px 4px", fontSize: "12px" }}
-                  onClick={() =>
-                    runAction(
+                  onClick={async () => {
+                    const res = await runAction(
                       { type: "add_gold", amount: Number(goldAmount || 0) },
                       `${t.goldUpdated} (+${goldAmount})`
-                    )
-                  }
+                    );
+                    if (res.ok && res.gold !== undefined) setGoldAmount(String(res.gold));
+                  }}
                 >
                   {t.addGold}
                 </DialogButton>
                 <DialogButton
                   style={{ minWidth: 0, padding: "8px 4px", fontSize: "12px" }}
-                  onClick={() =>
-                    runAction(
+                  onClick={async () => {
+                    const res = await runAction(
                       { type: "set_gold", amount: Number(goldAmount || 0) },
                       `${t.goldUpdated} (= ${goldAmount})`
-                    )
-                  }
+                    );
+                    if (res.ok && res.gold !== undefined) setGoldAmount(String(res.gold));
+                  }}
                 >
                   {t.setGold}
                 </DialogButton>
@@ -1316,9 +1352,47 @@ function Content() {
             <TextField
               label={t.addPinnedSearch}
               value={pinSearch}
-              onChange={(e) => setPinSearch(e.target.value)}
+              onChange={(e) => {
+                setPinSearch(e.target.value);
+                if (!e.target.value.trim()) setValueSearchResults(null);
+              }}
             />
           </PanelSectionRow>
+
+          {pinSearch.trim() !== "" && (
+            <PanelSectionRow>
+              <ButtonItem
+                layout="below"
+                onClick={() => searchVariablesByValue(pinSearch)}
+              >
+                {t.btnSearchByValue} (= {pinSearch.trim()})
+              </ButtonItem>
+            </PanelSectionRow>
+          )}
+
+          {valueSearchResults !== null && (
+            <>
+              <PanelSectionRow>
+                <div style={{ fontSize: "12px", color: "#5ce65c", fontWeight: 600 }}>
+                  {valueSearchResults.length > 0
+                    ? `${t.valueMatchCount}: ${valueSearchResults.length}`
+                    : t.noValueMatch}
+                </div>
+              </PanelSectionRow>
+              {valueSearchResults.slice(0, 20).map((v) => (
+                <PanelSectionRow key={`valmatch-${v.id}`}>
+                  <ButtonItem
+                    layout="below"
+                    label={`#${v.id} ${v.name}`}
+                    description={`= ${String(v.value)}`}
+                    onClick={() => addPinnedVar(v.id)}
+                  >
+                    {t.btnAddVar}
+                  </ButtonItem>
+                </PanelSectionRow>
+              ))}
+            </>
+          )}
 
           {/^\d+$/.test(pinSearch.trim()) && !currentPinnedIds.includes(Number(pinSearch.trim())) && (
             <PanelSectionRow>
@@ -1334,18 +1408,19 @@ function Content() {
             </PanelSectionRow>
           )}
 
-          {filteredPinCandidates.slice(0, 10).map((v) => (
-            <PanelSectionRow key={`cand-${v.id}`}>
-              <ButtonItem
-                layout="below"
-                label={`#${v.id} ${v.name}`}
-                description={`= ${String(v.value)}`}
-                onClick={() => addPinnedVar(v.id)}
-              >
-                {t.btnAddVar}
-              </ButtonItem>
-            </PanelSectionRow>
-          ))}
+          {valueSearchResults === null &&
+            filteredPinCandidates.slice(0, 10).map((v) => (
+              <PanelSectionRow key={`cand-${v.id}`}>
+                <ButtonItem
+                  layout="below"
+                  label={`#${v.id} ${v.name}`}
+                  description={`= ${String(v.value)}`}
+                  onClick={() => addPinnedVar(v.id)}
+                >
+                  {t.btnAddVar}
+                </ButtonItem>
+              </PanelSectionRow>
+            ))}
         </PanelSection>
       )}
 
@@ -1613,25 +1688,63 @@ function Content() {
               <TextField
                 label={t.searchVarPlaceholder}
                 value={varSearch}
-                onChange={(e) => setVarSearch(e.target.value)}
+                onChange={(e) => {
+                  setVarSearch(e.target.value);
+                  if (!e.target.value.trim()) setValueSearchResults(null);
+                }}
               />
             </PanelSectionRow>
-            {filteredVars.slice(0, 20).map((v) => (
-              <PanelSectionRow key={`var-${v.id}`}>
-                <ButtonItem
-                  layout="below"
-                  label={`#${v.id} ${v.name}`}
-                  description={`= ${String(v.value)}`}
-                  onClick={() => {
-                    setVarId(String(v.id));
-                    setVarInfo({ name: v.name, value: v.value });
-                    setVarVal(String(v.value ?? 0));
-                  }}
-                >
-                  #{v.id} ({String(v.value)})
+            {varSearch.trim() !== "" && (
+              <PanelSectionRow>
+                <ButtonItem layout="below" onClick={() => searchVariablesByValue(varSearch)}>
+                  {t.btnSearchByValue} (= {varSearch.trim()})
                 </ButtonItem>
               </PanelSectionRow>
-            ))}
+            )}
+            {valueSearchResults !== null && (
+              <>
+                <PanelSectionRow>
+                  <div style={{ fontSize: "12px", color: "#5ce65c", fontWeight: 600 }}>
+                    {valueSearchResults.length > 0
+                      ? `${t.valueMatchCount}: ${valueSearchResults.length}`
+                      : t.noValueMatch}
+                  </div>
+                </PanelSectionRow>
+                {valueSearchResults.slice(0, 20).map((v) => (
+                  <PanelSectionRow key={`adv-valmatch-${v.id}`}>
+                    <ButtonItem
+                      layout="below"
+                      label={`#${v.id} ${v.name}`}
+                      description={`= ${String(v.value)}`}
+                      onClick={() => {
+                        setVarId(String(v.id));
+                        setVarInfo({ name: v.name, value: v.value });
+                        setVarVal(String(v.value ?? 0));
+                      }}
+                    >
+                      #{v.id} ({String(v.value)})
+                    </ButtonItem>
+                  </PanelSectionRow>
+                ))}
+              </>
+            )}
+            {valueSearchResults === null &&
+              filteredVars.slice(0, 20).map((v) => (
+                <PanelSectionRow key={`var-${v.id}`}>
+                  <ButtonItem
+                    layout="below"
+                    label={`#${v.id} ${v.name}`}
+                    description={`= ${String(v.value)}`}
+                    onClick={() => {
+                      setVarId(String(v.id));
+                      setVarInfo({ name: v.name, value: v.value });
+                      setVarVal(String(v.value ?? 0));
+                    }}
+                  >
+                    #{v.id} ({String(v.value)})
+                  </ButtonItem>
+                </PanelSectionRow>
+              ))}
           </PanelSection>
         </>
       )}

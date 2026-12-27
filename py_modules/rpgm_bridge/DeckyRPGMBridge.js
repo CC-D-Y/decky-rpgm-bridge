@@ -210,17 +210,31 @@
         return { ok: true, items: list };
     }
 
-    function getVariablesList() {
+    function getVariablesList(valueFilter) {
         if (!isGameReady()) return { ok: false, error: "Game save is not loaded yet." };
         const names =
             typeof $dataSystem !== "undefined" && $dataSystem && Array.isArray($dataSystem.variables)
                 ? $dataSystem.variables
                 : [];
+        const dataArr =
+            typeof $gameVariables !== "undefined" && $gameVariables && Array.isArray($gameVariables._data)
+                ? $gameVariables._data
+                : [];
+        const maxLen = Math.max(names.length, dataArr.length);
+        const hasValFilter = valueFilter !== null && valueFilter !== undefined && String(valueFilter).trim() !== "";
+        const targetStr = hasValFilter ? String(valueFilter).trim() : "";
+
         const list = [];
-        for (let i = 1; i < names.length; i++) {
+        for (let i = 1; i < maxLen; i++) {
             const name = names[i] ? String(names[i]).trim() : "";
-            if (!name) continue;
-            list.push({ id: i, name, value: $gameVariables.value(i) });
+            const val = $gameVariables.value(i);
+            if (hasValFilter) {
+                if (String(val) === targetStr) {
+                    list.push({ id: i, name: name || "(Unnamed)", value: val });
+                }
+            } else if (name) {
+                list.push({ id: i, name, value: val });
+            }
         }
         return { ok: true, items: list };
     }
@@ -525,7 +539,10 @@
                     if (pathname === "/party") return sendJson(res, 200, getParty());
                     if (pathname === "/maps") return sendJson(res, 200, getMaps());
                     if (pathname === "/switches") return sendJson(res, 200, getSwitchesList());
-                    if (pathname === "/variables") return sendJson(res, 200, getVariablesList());
+                    if (pathname === "/variables") {
+                        const valParam = urlObj.searchParams.get("value");
+                        return sendJson(res, 200, getVariablesList(valParam));
+                    }
                     if (pathname === "/catalog") {
                         const cat = urlObj.searchParams.get("type") || "items";
                         return sendJson(res, 200, getCatalog(cat));
