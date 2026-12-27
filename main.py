@@ -17,11 +17,18 @@ BRIDGE_BASE_URL = f"http://127.0.0.1:{BRIDGE_PORT}"
 
 
 def _find_rpgm_js_dir(game_dir: Path) -> Optional[Dict[str, Any]]:
-    """Detect whether a directory is an RPG Maker MV or MZ game."""
+    """Detect whether a directory is an RPG Maker MV or MZ game.
+    Always normalizes `.../Game/www` back to `.../Game` so MV games never appear as 'www [MZ]'.
+    """
+    # If the candidate itself is an MV 'www' subfolder, resolve to its parent game folder
+    if game_dir.name.lower() == "www" and (game_dir / "js" / "plugins.js").is_file():
+        game_dir = game_dir.parent
+
     mv_plugins_js = game_dir / "www" / "js" / "plugins.js"
     if mv_plugins_js.is_file():
         return {
             "engine": "MV",
+            "game_dir": game_dir,
             "js_dir": game_dir / "www" / "js",
             "plugins_dir": game_dir / "www" / "js" / "plugins",
             "plugins_js": mv_plugins_js,
@@ -31,6 +38,7 @@ def _find_rpgm_js_dir(game_dir: Path) -> Optional[Dict[str, Any]]:
     if mz_plugins_js.is_file():
         return {
             "engine": "MZ",
+            "game_dir": game_dir,
             "js_dir": game_dir / "js",
             "plugins_dir": game_dir / "js" / "plugins",
             "plugins_js": mz_plugins_js,
@@ -258,14 +266,15 @@ class Plugin:
             info = _find_rpgm_js_dir(folder)
             if not info:
                 continue
+            actual_dir: Path = info["game_dir"]
             try:
-                resolved = str(folder.resolve())
+                resolved = str(actual_dir.resolve())
             except Exception:
                 continue
             if resolved in seen_paths:
                 continue
             seen_paths.add(resolved)
-            games.append(_build_game_entry(folder, info))
+            games.append(_build_game_entry(actual_dir, info))
 
         games.sort(key=lambda g: g["name"].lower())
         return {"ok": True, "games": games}
@@ -296,11 +305,12 @@ class Plugin:
                 info = _find_rpgm_js_dir(folder)
                 if not info:
                     continue
-                resolved = str(folder.resolve())
+                actual_dir: Path = info["game_dir"]
+                resolved = str(actual_dir.resolve())
                 if resolved in seen_paths:
                     continue
                 seen_paths.add(resolved)
-                games.append(_build_game_entry(folder, info))
+                games.append(_build_game_entry(actual_dir, info))
 
         games.sort(key=lambda g: g["name"].lower())
         return {"ok": True, "games": games}

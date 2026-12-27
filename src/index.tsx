@@ -2027,7 +2027,7 @@ function Content() {
                     <ButtonItem
                       layout="below"
                       label={`${g.name} [${g.engine}]`}
-                      description={g.injected ? t.runningInjectedNeedRestart : t.runningNotInjected}
+                      description={`${g.injected ? t.runningInjectedNeedRestart : t.runningNotInjected}\n${g.path}`}
                       onClick={() => handleToggleInject(g)}
                     >
                       {g.injected ? t.btnUninject : t.btnInject}
@@ -2081,16 +2081,25 @@ function Content() {
             )}
 
             {games.map((g) => (
-              <PanelSectionRow key={g.path}>
-                <ButtonItem
-                  layout="below"
-                  label={`${g.name} [${g.engine}]`}
-                  description={g.injected ? t.injectedDesc : t.notInjectedDesc}
-                  onClick={() => handleToggleInject(g)}
-                >
-                  {g.injected ? t.btnUninject : t.btnInject}
-                </ButtonItem>
-              </PanelSectionRow>
+              <React.Fragment key={g.path}>
+                <PanelSectionRow>
+                  <ButtonItem
+                    layout="below"
+                    label={`${g.name} [${g.engine}]`}
+                    description={`${g.injected ? t.injectedDesc : t.notInjectedDesc}\n${g.path}`}
+                    onClick={() => handleToggleInject(g)}
+                  >
+                    {g.injected ? t.btnUninject : t.btnInject}
+                  </ButtonItem>
+                </PanelSectionRow>
+                {g.injected && (
+                  <PanelSectionRow>
+                    <ButtonItem layout="below" onClick={() => handleUpdateBridge(g)}>
+                      {t.btnUpdateBridge}
+                    </ButtonItem>
+                  </PanelSectionRow>
+                )}
+              </React.Fragment>
             ))}
           </PanelSection>
 
