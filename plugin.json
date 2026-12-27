@@ -1,0 +1,11 @@
+{
+  "name": "RPGM Deck Bridge",
+  "author": "User",
+  "flags": ["_root"],
+  "api_version": 1,
+  "publish": {
+    "tags": ["rpg-maker", "cheat", "utility"],
+    "description": "Auto-inject a lightweight bridge into RPG Maker MV/MZ games and control them natively from the Decky sidebar.",
+    "image": ""
+  }
+}
