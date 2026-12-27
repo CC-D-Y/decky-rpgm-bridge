@@ -22,6 +22,30 @@ type TabKey = "quick" | "party" | "items" | "adv" | "manage";
 type ItemCategory = "items" | "weapons" | "armors";
 
 const STORAGE_LANG_KEY = "decky_rpgm_bridge_lang";
+const STORAGE_PINNED_VARS_KEY = "decky_rpgm_bridge_pinned_vars_v1";
+
+type PinnedVarsMap = Record<string, Record<string, number[]>>;
+
+function loadPinnedVars(): PinnedVarsMap {
+  try {
+    const raw = localStorage.getItem(STORAGE_PINNED_VARS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") return parsed as PinnedVarsMap;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return {};
+}
+
+function savePinnedVars(map: PinnedVarsMap) {
+  try {
+    localStorage.setItem(STORAGE_PINNED_VARS_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function detectSystemLang(): Lang {
   try {
@@ -95,6 +119,18 @@ const I18N: Record<Lang, Record<string, string>> = {
     luk: "幸運 (LUK)",
     applyActor: "套用角色數值",
     actorUpdated: "已更新角色數值",
+    secActorCustomProps: "角色自動偵測的額外屬性",
+    applyProp: "套用",
+    propUpdated: "已更新自訂屬性",
+    secActorPinned: "角色自訂綁定數值（心情 / 熟練 / 好感等）",
+    noPinnedVars: "尚未加入自訂數值，可在下方搜尋遊戲變數加入此角色。",
+    btnSaveVal: "寫入",
+    btnRemove: "刪除",
+    addPinnedSearch: "搜尋變數加入此角色（或直接輸入 ID）",
+    btnAddById: "依輸入的變數 ID 加入",
+    btnAddVar: "＋ 加入",
+    pinnedAdded: "已加入到此角色",
+    pinnedRemoved: "已從此角色移除",
     // Items
     secItems: "道具 / 武器 / 防具",
     catItems: "消耗品",
@@ -220,6 +256,18 @@ const I18N: Record<Lang, Record<string, string>> = {
     luk: "幸运 (LUK)",
     applyActor: "应用角色数值",
     actorUpdated: "已更新角色数值",
+    secActorCustomProps: "角色自动检测的额外属性",
+    applyProp: "应用",
+    propUpdated: "已更新自定义属性",
+    secActorPinned: "角色自定义绑定数值（心情 / 熟练 / 好感等）",
+    noPinnedVars: "尚未加入自定义数值，可在下方搜索游戏变量加入此角色。",
+    btnSaveVal: "写入",
+    btnRemove: "删除",
+    addPinnedSearch: "搜索变量加入此角色（或直接输入 ID）",
+    btnAddById: "按输入的变量 ID 加入",
+    btnAddVar: "＋ 加入",
+    pinnedAdded: "已加入到此角色",
+    pinnedRemoved: "已从此角色移除",
     secItems: "道具 / 武器 / 防具",
     catItems: "消耗品",
     catWeapons: "武器",
@@ -340,6 +388,18 @@ const I18N: Record<Lang, Record<string, string>> = {
     luk: "LUK",
     applyActor: "Apply Actor Stats",
     actorUpdated: "Actor stats updated",
+    secActorCustomProps: "Detected Extra Actor Properties",
+    applyProp: "Apply",
+    propUpdated: "Custom property updated",
+    secActorPinned: "Pinned Custom Stats (Mood / Skill / Affinity)",
+    noPinnedVars: "No pinned stats yet. Search game variables below to add one to this actor.",
+    btnSaveVal: "Set",
+    btnRemove: "Remove",
+    addPinnedSearch: "Search variable to add (or type ID)",
+    btnAddById: "Add by Variable ID",
+    btnAddVar: "+ Add",
+    pinnedAdded: "Added to actor",
+    pinnedRemoved: "Removed from actor",
     secItems: "Items / Weapons / Armors",
     catItems: "Items",
     catWeapons: "Weapons",
@@ -441,6 +501,7 @@ interface BridgeStatus {
   inGame?: boolean;
   inBattle?: boolean;
   engine?: string;
+  gameTitle?: string;
   gold?: number;
   mapId?: number;
   x?: number;
@@ -470,6 +531,7 @@ interface ActorData {
   mdf: number;
   agi: number;
   luk: number;
+  customProps?: { key: string; value: number }[];
 }
 
 interface CatalogItem {
@@ -519,6 +581,10 @@ function Content() {
     agi: "",
     luk: "",
   });
+  const [customPropEdits, setCustomPropEdits] = useState<Record<string, string>>({});
+  const [pinnedMap, setPinnedMap] = useState<PinnedVarsMap>(loadPinnedVars);
+  const [pinnedEdits, setPinnedEdits] = useState<Record<number, string>>({});
+  const [pinSearch, setPinSearch] = useState("");
 
   // Items tab state
   const [itemCategory, setItemCategory] = useState<ItemCategory>("items");
@@ -608,6 +674,11 @@ function Content() {
           agi: String(target.agi),
           luk: String(target.luk),
         });
+        const propMap: Record<string, string> = {};
+        (target.customProps || []).forEach((p) => {
+          propMap[p.key] = String(p.value);
+        });
+        setCustomPropEdits(propMap);
       }
     }
   }, [selectedActorId]);
@@ -645,7 +716,10 @@ function Content() {
 
   useEffect(() => {
     if (!status.inGame) return;
-    if (tab === "party") loadParty();
+    if (tab === "party") {
+      loadParty();
+      loadVariablesList();
+    }
     if (tab === "items") loadCatalog(itemCategory);
     if (tab === "adv") {
       if (maps.length === 0) loadMaps();
@@ -702,8 +776,54 @@ function Content() {
         agi: String(target.agi),
         luk: String(target.luk),
       });
+      const propMap: Record<string, string> = {};
+      (target.customProps || []).forEach((p) => {
+        propMap[p.key] = String(p.value);
+      });
+      setCustomPropEdits(propMap);
     }
   };
+
+  const gameStorageKey = status.gameTitle || "default_rpgm_game";
+  const currentActor = party.find((a) => a.id === selectedActorId);
+  const currentPinnedIds: number[] =
+    (pinnedMap[gameStorageKey] && pinnedMap[gameStorageKey][String(selectedActorId)]) || [];
+
+  const addPinnedVar = (id: number) => {
+    if (!Number.isFinite(id) || id < 1) return;
+    const next: PinnedVarsMap = { ...pinnedMap };
+    const gameEntry = { ...(next[gameStorageKey] || {}) };
+    const actorKey = String(selectedActorId);
+    const list = [...(gameEntry[actorKey] || [])];
+    if (!list.includes(id)) {
+      list.push(id);
+      gameEntry[actorKey] = list;
+      next[gameStorageKey] = gameEntry;
+      setPinnedMap(next);
+      savePinnedVars(next);
+      toaster.toast({ title: "RPGM Bridge", body: `${t.pinnedAdded} (#${id})` });
+    }
+  };
+
+  const removePinnedVar = (id: number) => {
+    const next: PinnedVarsMap = { ...pinnedMap };
+    const gameEntry = { ...(next[gameStorageKey] || {}) };
+    const actorKey = String(selectedActorId);
+    gameEntry[actorKey] = (gameEntry[actorKey] || []).filter((x) => x !== id);
+    next[gameStorageKey] = gameEntry;
+    setPinnedMap(next);
+    savePinnedVars(next);
+    toaster.toast({ title: "RPGM Bridge", body: `${t.pinnedRemoved} (#${id})` });
+  };
+
+  const filteredPinCandidates = useMemo(() => {
+    const kw = pinSearch.trim().toLowerCase();
+    return variablesList.filter((v) => {
+      if (currentPinnedIds.includes(v.id)) return false;
+      if (!kw) return true;
+      return v.name.toLowerCase().includes(kw) || String(v.id) === kw;
+    });
+  }, [variablesList, pinSearch, currentPinnedIds]);
 
   const filteredItems = useMemo(() => {
     const kw = itemSearch.trim().toLowerCase();
@@ -1103,6 +1223,129 @@ function Content() {
               </PanelSectionRow>
             </>
           )}
+        </PanelSection>
+      )}
+
+      {/* 分頁 2 延伸 A：角色自動偵測的額外數值屬性 */}
+      {status.inGame && tab === "party" && currentActor && (currentActor.customProps || []).length > 0 && (
+        <PanelSection title={t.secActorCustomProps}>
+          {(currentActor.customProps || []).map((prop) => (
+            <React.Fragment key={`${currentActor.id}-${prop.key}`}>
+              <PanelSectionRow>
+                <TextField
+                  label={prop.key}
+                  value={customPropEdits[prop.key] ?? String(prop.value)}
+                  onChange={(e) =>
+                    setCustomPropEdits({ ...customPropEdits, [prop.key]: e.target.value })
+                  }
+                />
+              </PanelSectionRow>
+              <PanelSectionRow>
+                <ButtonItem
+                  layout="below"
+                  onClick={async () => {
+                    const num = Number(customPropEdits[prop.key] ?? prop.value);
+                    await runAction(
+                      { type: "set_actor_prop", id: currentActor.id, key: prop.key, value: num },
+                      `${t.propUpdated}: ${prop.key} = ${num}`
+                    );
+                    await loadParty();
+                  }}
+                >
+                  {t.applyProp} ({prop.key})
+                </ButtonItem>
+              </PanelSectionRow>
+            </React.Fragment>
+          ))}
+        </PanelSection>
+      )}
+
+      {/* 分頁 2 延伸 B：角色自訂綁定數值（自由加入 / 刪除變數） */}
+      {status.inGame && tab === "party" && currentActor && (
+        <PanelSection title={t.secActorPinned}>
+          {currentPinnedIds.length === 0 ? (
+            <PanelSectionRow>
+              <div style={{ fontSize: "12px", color: "#aaa" }}>{t.noPinnedVars}</div>
+            </PanelSectionRow>
+          ) : (
+            currentPinnedIds.map((vid) => {
+              const found = variablesList.find((v) => v.id === vid);
+              const label = found ? `#${vid} ${found.name}` : `#${vid}`;
+              const currentVal = pinnedEdits[vid] ?? String(found?.value ?? 0);
+              return (
+                <React.Fragment key={`pin-${currentActor.id}-${vid}`}>
+                  <PanelSectionRow>
+                    <TextField
+                      label={label}
+                      value={currentVal}
+                      onChange={(e) => setPinnedEdits({ ...pinnedEdits, [vid]: e.target.value })}
+                    />
+                  </PanelSectionRow>
+                  <PanelSectionRow>
+                    <Focusable
+                      style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px", width: "100%" }}
+                      flow-children="horizontal"
+                    >
+                      <DialogButton
+                        style={{ minWidth: 0, padding: "6px 4px", fontSize: "12px" }}
+                        onClick={async () => {
+                          const parsed = Number.isNaN(Number(currentVal)) ? currentVal : Number(currentVal);
+                          const res = await runAction(
+                            { type: "set_variable", id: vid, value: parsed },
+                            `${label} -> ${currentVal}`
+                          );
+                          if (res.ok) await loadVariablesList();
+                        }}
+                      >
+                        {t.btnSaveVal}
+                      </DialogButton>
+                      <DialogButton
+                        style={{ minWidth: 0, padding: "6px 4px", fontSize: "12px" }}
+                        onClick={() => removePinnedVar(vid)}
+                      >
+                        {t.btnRemove}
+                      </DialogButton>
+                    </Focusable>
+                  </PanelSectionRow>
+                </React.Fragment>
+              );
+            })
+          )}
+
+          <PanelSectionRow>
+            <TextField
+              label={t.addPinnedSearch}
+              value={pinSearch}
+              onChange={(e) => setPinSearch(e.target.value)}
+            />
+          </PanelSectionRow>
+
+          {/^\d+$/.test(pinSearch.trim()) && !currentPinnedIds.includes(Number(pinSearch.trim())) && (
+            <PanelSectionRow>
+              <ButtonItem
+                layout="below"
+                onClick={() => {
+                  addPinnedVar(Number(pinSearch.trim()));
+                  setPinSearch("");
+                }}
+              >
+                {t.btnAddById} (#{pinSearch.trim()})
+              </ButtonItem>
+            </PanelSectionRow>
+          )}
+
+          {filteredPinCandidates.slice(0, 10).map((v) => (
+            <PanelSectionRow key={`cand-${v.id}`}>
+              <ButtonItem
+                layout="below"
+                label={`#${v.id} ${v.name}`}
+                description={`= ${String(v.value)}`}
+                onClick={() => addPinnedVar(v.id)}
+              >
+                {t.btnAddVar}
+              </ButtonItem>
+            </PanelSectionRow>
+          ))}
         </PanelSection>
       )}
 

@@ -89,14 +89,31 @@
         );
     }
 
+    const BUILTIN_ACTOR_KEYS = new Set([
+        "_actorId", "_name", "_nickname", "_profile", "_classId", "_level",
+        "_characterName", "_characterIndex", "_faceName", "_faceIndex", "_battlerName",
+        "_exp", "_skills", "_equips", "_actionInputIndex", "_lastMenuSkill",
+        "_lastBattleSkill", "_lastCommandSymbol", "_stateSteps", "_hp", "_mp", "_tp",
+        "_hidden", "_paramPlus", "_states", "_stateTurns", "_buffs", "_buffTurns",
+        "_actions", "_speed", "_result", "_actionState", "_lastTargetIndex",
+        "_animations", "_damagePopup", "_effectType", "_motionType", "_weaponImageId",
+        "_motionRefresh", "_selected", "_tpbState", "_tpbChargeTime", "_tpbCastTime",
+        "_tpbIdleTime", "_tpbTurnCount", "_tpbTurnEnd", "_battlerHue",
+    ]);
+
     function getStatus() {
         const engine = typeof Utils !== "undefined" && Utils.RPGMAKER_NAME ? Utils.RPGMAKER_NAME : "MV/MZ";
+        const gameTitle =
+            typeof $dataSystem !== "undefined" && $dataSystem && $dataSystem.gameTitle
+                ? String($dataSystem.gameTitle).trim()
+                : "";
         if (!isGameReady()) {
             return {
                 ok: true,
                 connected: true,
                 inGame: false,
                 engine,
+                gameTitle,
             };
         }
 
@@ -106,6 +123,7 @@
             inGame: true,
             inBattle: isInBattle(),
             engine,
+            gameTitle,
             gold: $gameParty.gold(),
             mapId: $gameMap.mapId(),
             x: $gamePlayer.x,
@@ -122,22 +140,37 @@
 
     function getParty() {
         if (!isGameReady()) return { ok: false, error: "Game save is not loaded yet." };
-        const members = $gameParty.members().map((actor) => ({
-            id: actor.actorId(),
-            name: actor.name(),
-            level: actor.level,
-            exp: typeof actor.currentExp === "function" ? actor.currentExp() : 0,
-            hp: actor.hp,
-            mhp: actor.mhp,
-            mp: actor.mp,
-            mmp: actor.mmp,
-            atk: actor.atk,
-            def: actor.def,
-            mat: actor.mat,
-            mdf: actor.mdf,
-            agi: actor.agi,
-            luk: actor.luk,
-        }));
+        const members = $gameParty.members().map((actor) => {
+            const customProps = [];
+            try {
+                Object.keys(actor).forEach((key) => {
+                    if (BUILTIN_ACTOR_KEYS.has(key)) return;
+                    const val = actor[key];
+                    if (typeof val === "number" && Number.isFinite(val)) {
+                        customProps.push({ key, value: val });
+                    }
+                });
+            } catch (_) {
+                // ignore inspection error
+            }
+            return {
+                id: actor.actorId(),
+                name: actor.name(),
+                level: actor.level,
+                exp: typeof actor.currentExp === "function" ? actor.currentExp() : 0,
+                hp: actor.hp,
+                mhp: actor.mhp,
+                mp: actor.mp,
+                mmp: actor.mmp,
+                atk: actor.atk,
+                def: actor.def,
+                mat: actor.mat,
+                mdf: actor.mdf,
+                agi: actor.agi,
+                luk: actor.luk,
+                customProps,
+            };
+        });
         return { ok: true, members };
     }
 
@@ -365,6 +398,19 @@
                 });
                 actor.refresh();
                 return { ok: true };
+            }
+
+            case "set_actor_prop": {
+                const actorId = Math.trunc(Number(payload.id || 0));
+                const key = String(payload.key || "");
+                const value = Number(payload.value);
+                const actor = typeof $gameActors !== "undefined" ? $gameActors.actor(actorId) : null;
+                if (!actor || !key || BUILTIN_ACTOR_KEYS.has(key) || !Number.isFinite(value)) {
+                    return { ok: false, error: "Invalid actor property" };
+                }
+                actor[key] = value;
+                if (typeof actor.refresh === "function") actor.refresh();
+                return { ok: true, id: actorId, key, value };
             }
 
             case "gain_item": {
