@@ -19,6 +19,7 @@
 
     const PORT = 45910;
     const HOST = "127.0.0.1";
+    const BRIDGE_VERSION = "1.2.4";
 
     const state = {
         godMode: false,
@@ -114,6 +115,7 @@
                 inGame: false,
                 engine,
                 gameTitle,
+                bridgeVersion: BRIDGE_VERSION,
             };
         }
 
@@ -124,6 +126,7 @@
             inBattle: isInBattle(),
             engine,
             gameTitle,
+            bridgeVersion: BRIDGE_VERSION,
             gold: $gameParty.gold(),
             mapId: $gameMap.mapId(),
             x: $gamePlayer.x,
@@ -464,8 +467,10 @@
 
             case "teleport": {
                 const mapId = Math.max(1, Math.trunc(Number(payload.mapId || 1)));
-                const x = Math.max(0, Math.trunc(Number(payload.x ?? 1)));
-                const y = Math.max(0, Math.trunc(Number(payload.y ?? 1)));
+                const rawX = payload.x !== undefined && payload.x !== null ? payload.x : 1;
+                const rawY = payload.y !== undefined && payload.y !== null ? payload.y : 1;
+                const x = Math.max(0, Math.trunc(Number(rawX)));
+                const y = Math.max(0, Math.trunc(Number(rawY)));
                 if (isInBattle()) {
                     return { ok: false, error: "Cannot teleport during battle" };
                 }
@@ -531,9 +536,11 @@
         }
 
         const http = require("http");
+        const urlMod = require("url");
         const server = http.createServer((req, res) => {
-            const urlObj = new URL(req.url || "/", `http://${HOST}:${PORT}`);
-            const pathname = urlObj.pathname;
+            const parsedUrl = urlMod.parse(req.url || "/", true);
+            const pathname = parsedUrl.pathname || "/";
+            const query = parsedUrl.query || {};
 
             if (req.method === "GET") {
                 try {
@@ -542,12 +549,12 @@
                     if (pathname === "/maps") return sendJson(res, 200, getMaps());
                     if (pathname === "/switches") return sendJson(res, 200, getSwitchesList());
                     if (pathname === "/variables") {
-                        const valParam = urlObj.searchParams.get("value");
-                        const allParam = urlObj.searchParams.get("all") === "1";
+                        const valParam = query.value !== undefined ? String(query.value) : null;
+                        const allParam = String(query.all || "") === "1";
                         return sendJson(res, 200, getVariablesList(valParam, allParam));
                     }
                     if (pathname === "/catalog") {
-                        const cat = urlObj.searchParams.get("type") || "items";
+                        const cat = query.type ? String(query.type) : "items";
                         return sendJson(res, 200, getCatalog(cat));
                     }
                 } catch (err) {

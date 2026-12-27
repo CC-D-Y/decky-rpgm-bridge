@@ -23,6 +23,7 @@ type ItemCategory = "items" | "weapons" | "armors";
 
 const STORAGE_LANG_KEY = "decky_rpgm_bridge_lang";
 const STORAGE_PINNED_VARS_KEY = "decky_rpgm_bridge_pinned_vars_v1";
+const EXPECTED_BRIDGE_VERSION = "1.2.4";
 
 type PinnedVarsMap = Record<string, Record<string, number[]>>;
 
@@ -73,6 +74,8 @@ const I18N: Record<Lang, Record<string, string>> = {
     statusWaitingSave: "● 已連線，等待讀取存檔",
     statusDisconnected: "○ 未連線",
     bannerNeedRestart: "已注入橋接！請重新啟動遊戲以生效",
+    bannerOldBridge: "偵測到舊版遊戲橋接腳本！請到「管理」點選「更新橋接腳本」並重開遊戲，否則角色/道具/地圖清單會空白。",
+    btnUpdateBridge: "更新橋接腳本",
     inBattleBadge: "戰鬥中",
     gold: "金錢",
     map: "地圖",
@@ -229,6 +232,8 @@ const I18N: Record<Lang, Record<string, string>> = {
     statusWaitingSave: "● 已连接，等待读取存档",
     statusDisconnected: "○ 未连接",
     bannerNeedRestart: "已注入桥接！请重新启动游戏以生效",
+    bannerOldBridge: "检测到旧版游戏桥接脚本！请到「管理」点击「更新桥接脚本」并重启游戏，否则角色/道具/地图列表会空白。",
+    btnUpdateBridge: "更新桥接脚本",
     inBattleBadge: "战斗中",
     gold: "金钱",
     map: "地图",
@@ -378,6 +383,8 @@ const I18N: Record<Lang, Record<string, string>> = {
     statusWaitingSave: "● Connected, waiting for save",
     statusDisconnected: "○ Disconnected",
     bannerNeedRestart: "Bridge injected! Please restart the game to activate.",
+    bannerOldBridge: "Outdated game bridge detected! Go to Manage -> Update Bridge and restart the game, or Party/Items/Maps will be empty.",
+    btnUpdateBridge: "Update Bridge Script",
     inBattleBadge: "In Battle",
     gold: "Gold",
     map: "Map",
@@ -553,6 +560,7 @@ interface BridgeStatus {
   inBattle?: boolean;
   engine?: string;
   gameTitle?: string;
+  bridgeVersion?: string;
   gold?: number;
   mapId?: number;
   x?: number;
@@ -987,8 +995,21 @@ function Content() {
       : variablesList;
   }, [variablesList, varSearch]);
 
+  const handleUpdateBridge = async (game: GameEntry) => {
+    const res = await injectGame(game.path);
+    if (res.ok) {
+      toaster.toast({ title: "RPGM Bridge", body: t.injectSuccessToast });
+      await refreshStatusAndRunning();
+      if (hasScannedFolders) await refreshGames();
+    } else {
+      toaster.toast({ title: t.opFailed, body: res.error || t.unknownError });
+    }
+  };
+
   const hasInjectedRunningWaitingRestart =
     !status.connected && runningGames.some((g) => g.injected);
+  const hasOutdatedBridge =
+    Boolean(status.connected) && status.bridgeVersion !== EXPECTED_BRIDGE_VERSION;
 
   const tabItems: { key: TabKey; label: string }[] = [
     { key: "quick", label: t.tabQuick },
@@ -1049,6 +1070,21 @@ function Content() {
                 }}
               >
                 {t.bannerNeedRestart}
+              </div>
+            )}
+            {hasOutdatedBridge && (
+              <div
+                style={{
+                  marginTop: "6px",
+                  padding: "6px 8px",
+                  borderRadius: "6px",
+                  background: "rgba(255, 120, 73, 0.18)",
+                  border: "1px solid #ff7849",
+                  color: "#ff9973",
+                  fontWeight: 600,
+                }}
+              >
+                {t.bannerOldBridge}
               </div>
             )}
           </div>
@@ -1986,16 +2022,25 @@ function Content() {
               </PanelSectionRow>
             ) : (
               runningGames.map((g) => (
-                <PanelSectionRow key={g.path}>
-                  <ButtonItem
-                    layout="below"
-                    label={`${g.name} [${g.engine}]`}
-                    description={g.injected ? t.runningInjectedNeedRestart : t.runningNotInjected}
-                    onClick={() => handleToggleInject(g)}
-                  >
-                    {g.injected ? t.btnUninject : t.btnInject}
-                  </ButtonItem>
-                </PanelSectionRow>
+                <React.Fragment key={g.path}>
+                  <PanelSectionRow>
+                    <ButtonItem
+                      layout="below"
+                      label={`${g.name} [${g.engine}]`}
+                      description={g.injected ? t.runningInjectedNeedRestart : t.runningNotInjected}
+                      onClick={() => handleToggleInject(g)}
+                    >
+                      {g.injected ? t.btnUninject : t.btnInject}
+                    </ButtonItem>
+                  </PanelSectionRow>
+                  {g.injected && (
+                    <PanelSectionRow>
+                      <ButtonItem layout="below" onClick={() => handleUpdateBridge(g)}>
+                        {t.btnUpdateBridge}
+                      </ButtonItem>
+                    </PanelSectionRow>
+                  )}
+                </React.Fragment>
               ))
             )}
             <PanelSectionRow>
