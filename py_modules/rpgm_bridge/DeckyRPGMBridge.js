@@ -210,7 +210,7 @@
         return { ok: true, items: list };
     }
 
-    function getVariablesList(valueFilter) {
+    function getVariablesList(valueFilter, includeAll) {
         if (!isGameReady()) return { ok: false, error: "Game save is not loaded yet." };
         const names =
             typeof $dataSystem !== "undefined" && $dataSystem && Array.isArray($dataSystem.variables)
@@ -232,6 +232,8 @@
                 if (String(val) === targetStr) {
                     list.push({ id: i, name: name || "(Unnamed)", value: val });
                 }
+            } else if (includeAll) {
+                list.push({ id: i, name: name || "(Unnamed)", value: val });
             } else if (name) {
                 list.push({ id: i, name, value: val });
             }
@@ -541,7 +543,8 @@
                     if (pathname === "/switches") return sendJson(res, 200, getSwitchesList());
                     if (pathname === "/variables") {
                         const valParam = urlObj.searchParams.get("value");
-                        return sendJson(res, 200, getVariablesList(valParam));
+                        const allParam = urlObj.searchParams.get("all") === "1";
+                        return sendJson(res, 200, getVariablesList(valParam, allParam));
                     }
                     if (pathname === "/catalog") {
                         const cat = urlObj.searchParams.get("type") || "items";

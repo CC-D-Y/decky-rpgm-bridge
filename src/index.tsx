@@ -164,6 +164,20 @@ const I18N: Record<Lang, Record<string, string>> = {
     searchVarPlaceholder: "搜尋變數名稱（如：心情、熟練、好感）",
     loadVarsList: "載入所有已命名變數",
     varListHint: "點選下方任一變數即可帶入 ID 與現值修改",
+    secVarScanner: "變數快照篩選器（找元氣 / 技能 / 好感）",
+    scanTakeSnapshot: "1. 拍攝 / 重置變數快照",
+    scanSnapshotReady: "快照已就緒，請回遊戲做動作後再按下方篩選（支援連續縮小）",
+    scanCandidateCount: "目前候選變數數量",
+    scanChanged: "有變動",
+    scanIncreased: "增加了 (+)",
+    scanDecreased: "減少了 (-)",
+    scanUnchanged: "未變動",
+    scanExactLabel: "固定數值篩選（選填，如 170 或 1）",
+    scanExactBtn: "依此固定值篩選",
+    scanPinToActor: "釘選至目前角色",
+    scanEditVar: "帶入修改",
+    scanResetToast: "已拍攝變數快照",
+    scanNoSnapshot: "請先按「拍攝變數快照」或直接輸入固定值篩選",
     // Manage
     secRunning: "目前執行中遊戲（/proc）",
     noRunning: "未偵測到正在執行的 RPG Maker MV/MZ 遊戲",
@@ -302,6 +316,20 @@ const I18N: Record<Lang, Record<string, string>> = {
     searchVarPlaceholder: "搜索变量名称（如：心情、熟练、好感）",
     loadVarsList: "加载所有已命名变量",
     varListHint: "点击下方任一变量即可带入 ID 与现值修改",
+    secVarScanner: "变量快照筛选器（找元气 / 技能 / 好感）",
+    scanTakeSnapshot: "1. 拍摄 / 重置变量快照",
+    scanSnapshotReady: "快照已就绪，请回游戏做动作后再按下方筛选（支持连续缩小）",
+    scanCandidateCount: "当前候选变量数量",
+    scanChanged: "有变动",
+    scanIncreased: "增加了 (+)",
+    scanDecreased: "减少了 (-)",
+    scanUnchanged: "未变动",
+    scanExactLabel: "固定数值筛选（选填，如 170 或 1）",
+    scanExactBtn: "按此固定值筛选",
+    scanPinToActor: "钉选至当前角色",
+    scanEditVar: "带入修改",
+    scanResetToast: "已拍摄变量快照",
+    scanNoSnapshot: "请先按「拍摄变量快照」或直接输入固定值筛选",
     secRunning: "当前运行中游戏（/proc）",
     noRunning: "未检测到正在运行的 RPG Maker MV/MZ 游戏",
     rescanRunning: "重新检测运行中游戏",
@@ -437,6 +465,20 @@ const I18N: Record<Lang, Record<string, string>> = {
     searchVarPlaceholder: "Search variable name (mood, skill, affinity...)",
     loadVarsList: "Load Named Variables",
     varListHint: "Click any variable below to select and edit it",
+    secVarScanner: "Variable Snapshot Scanner (Find Hidden Stats)",
+    scanTakeSnapshot: "1. Take / Reset Snapshot",
+    scanSnapshotReady: "Snapshot ready. Perform an action in-game, then filter below (supports Next Scan).",
+    scanCandidateCount: "Current candidates",
+    scanChanged: "Changed",
+    scanIncreased: "Increased (+)",
+    scanDecreased: "Decreased (-)",
+    scanUnchanged: "Unchanged",
+    scanExactLabel: "Exact value filter (optional, e.g. 170 or 1)",
+    scanExactBtn: "Filter by Exact Value",
+    scanPinToActor: "Pin to Actor",
+    scanEditVar: "Edit",
+    scanResetToast: "Variable snapshot captured",
+    scanNoSnapshot: "Take a snapshot first or enter an exact value to filter",
     secRunning: "Running Game (/proc)",
     noRunning: "No running RPG Maker MV/MZ game detected",
     rescanRunning: "Refresh Running Games",
@@ -614,6 +656,9 @@ function Content() {
   const [varVal, setVarVal] = useState("0");
   const [variablesList, setVariablesList] = useState<{ id: number; name: string; value: unknown }[]>([]);
   const [varSearch, setVarSearch] = useState("");
+  const [scanBaseline, setScanBaseline] = useState<Record<number, { name: string; value: unknown }> | null>(null);
+  const [scanCandidates, setScanCandidates] = useState<{ id: number; name: string; prev: unknown; curr: unknown }[] | null>(null);
+  const [scanExactVal, setScanExactVal] = useState("");
 
   const resolvedLang: Lang = langSetting === "auto" ? detectSystemLang() : langSetting;
   const t = I18N[resolvedLang];
@@ -741,6 +786,76 @@ function Content() {
       setValueSearchResults(res.items as { id: number; name: string; value: unknown }[]);
     }
   }, []);
+
+  const takeVariableSnapshot = useCallback(async () => {
+    const res = await bridgeGet("/variables?all=1");
+    if (res.ok && Array.isArray(res.items)) {
+      const map: Record<number, { name: string; value: unknown }> = {};
+      (res.items as { id: number; name: string; value: unknown }[]).forEach((v) => {
+        map[v.id] = { name: v.name, value: v.value };
+      });
+      setScanBaseline(map);
+      setScanCandidates(null);
+      toaster.toast({
+        title: "RPGM Bridge",
+        body: `${t.scanResetToast} (${Object.keys(map).length})`,
+      });
+    }
+  }, [t.scanResetToast]);
+
+  const filterVariableSnapshot = useCallback(
+    async (mode: "changed" | "increased" | "decreased" | "unchanged" | "exact", exactStr?: string) => {
+      const res = await bridgeGet("/variables?all=1");
+      if (!res.ok || !Array.isArray(res.items)) return;
+
+      const currentItems = res.items as { id: number; name: string; value: unknown }[];
+      const currentMap: Record<number, { name: string; value: unknown }> = {};
+      currentItems.forEach((v) => {
+        currentMap[v.id] = { name: v.name, value: v.value };
+      });
+
+      if (mode !== "exact" && !scanBaseline) {
+        toaster.toast({ title: "RPGM Bridge", body: t.scanNoSnapshot });
+        return;
+      }
+
+      const poolIds: number[] =
+        scanCandidates !== null
+          ? scanCandidates.map((c) => c.id)
+          : currentItems.map((v) => v.id);
+
+      const nextList: { id: number; name: string; prev: unknown; curr: unknown }[] = [];
+      const exactTrim = (exactStr || "").trim();
+
+      poolIds.forEach((id) => {
+        const currObj = currentMap[id];
+        if (!currObj) return;
+        const prevVal = scanBaseline && scanBaseline[id] ? scanBaseline[id].value : currObj.value;
+        const currVal = currObj.value;
+        let keep = false;
+
+        if (mode === "exact") {
+          keep = String(currVal) === exactTrim;
+        } else if (mode === "changed") {
+          keep = String(currVal) !== String(prevVal);
+        } else if (mode === "unchanged") {
+          keep = String(currVal) === String(prevVal);
+        } else if (mode === "increased") {
+          keep = typeof currVal === "number" && typeof prevVal === "number" && currVal > prevVal;
+        } else if (mode === "decreased") {
+          keep = typeof currVal === "number" && typeof prevVal === "number" && currVal < prevVal;
+        }
+
+        if (keep) {
+          nextList.push({ id, name: currObj.name, prev: prevVal, curr: currVal });
+        }
+      });
+
+      setScanBaseline(currentMap);
+      setScanCandidates(nextList);
+    },
+    [scanBaseline, scanCandidates, t.scanNoSnapshot]
+  );
 
   useEffect(() => {
     refreshStatusAndRunning();
@@ -1523,6 +1638,118 @@ function Content() {
       {/* 分頁 4：進階（傳送、開關、變數） */}
       {status.inGame && tab === "adv" && (
         <>
+          <PanelSection title={t.secVarScanner}>
+            <PanelSectionRow>
+              <ButtonItem layout="below" onClick={takeVariableSnapshot}>
+                {t.scanTakeSnapshot}
+              </ButtonItem>
+            </PanelSectionRow>
+
+            <PanelSectionRow>
+              <div style={{ fontSize: "11px", color: scanBaseline ? "#5ce65c" : "#aaa", lineHeight: 1.4 }}>
+                {scanCandidates !== null
+                  ? `${t.scanCandidateCount}: ${scanCandidates.length}`
+                  : scanBaseline
+                  ? `${t.scanSnapshotReady} (${Object.keys(scanBaseline).length})`
+                  : t.scanNoSnapshot}
+              </div>
+            </PanelSectionRow>
+
+            <PanelSectionRow>
+              <Focusable
+                style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px", width: "100%" }}
+                flow-children="horizontal"
+              >
+                <DialogButton
+                  style={{ minWidth: 0, padding: "6px 2px", fontSize: "11px" }}
+                  onClick={() => filterVariableSnapshot("changed")}
+                >
+                  {t.scanChanged}
+                </DialogButton>
+                <DialogButton
+                  style={{ minWidth: 0, padding: "6px 2px", fontSize: "11px" }}
+                  onClick={() => filterVariableSnapshot("unchanged")}
+                >
+                  {t.scanUnchanged}
+                </DialogButton>
+              </Focusable>
+            </PanelSectionRow>
+
+            <PanelSectionRow>
+              <Focusable
+                style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px", width: "100%" }}
+                flow-children="horizontal"
+              >
+                <DialogButton
+                  style={{ minWidth: 0, padding: "6px 2px", fontSize: "11px" }}
+                  onClick={() => filterVariableSnapshot("increased")}
+                >
+                  {t.scanIncreased}
+                </DialogButton>
+                <DialogButton
+                  style={{ minWidth: 0, padding: "6px 2px", fontSize: "11px" }}
+                  onClick={() => filterVariableSnapshot("decreased")}
+                >
+                  {t.scanDecreased}
+                </DialogButton>
+              </Focusable>
+            </PanelSectionRow>
+
+            <PanelSectionRow>
+              <TextField
+                label={t.scanExactLabel}
+                value={scanExactVal}
+                onChange={(e) => setScanExactVal(e.target.value)}
+              />
+            </PanelSectionRow>
+            <PanelSectionRow>
+              <ButtonItem
+                layout="below"
+                disabled={scanExactVal.trim() === ""}
+                onClick={() => filterVariableSnapshot("exact", scanExactVal)}
+              >
+                {t.scanExactBtn}
+              </ButtonItem>
+            </PanelSectionRow>
+
+            {scanCandidates !== null &&
+              scanCandidates.slice(0, 20).map((c) => (
+                <PanelSectionRow key={`sc-${c.id}`}>
+                  <div style={{ width: "100%", padding: "4px 0" }}>
+                    <div style={{ fontSize: "12px", fontWeight: 600, marginBottom: "4px" }}>
+                      #{c.id} {c.name}: {String(c.prev)} → <span style={{ color: "#5ce65c" }}>{String(c.curr)}</span>
+                    </div>
+                    <Focusable
+                      style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px", width: "100%" }}
+                      flow-children="horizontal"
+                    >
+                      <DialogButton
+                        style={{ minWidth: 0, padding: "4px 2px", fontSize: "11px" }}
+                        onClick={() => {
+                          setVarId(String(c.id));
+                          setVarInfo({ name: c.name, value: c.curr });
+                          setVarVal(String(c.curr ?? 0));
+                          toaster.toast({ title: "RPGM Bridge", body: `#${c.id} ${c.name}` });
+                        }}
+                      >
+                        {t.scanEditVar}
+                      </DialogButton>
+                      <DialogButton
+                        style={{ minWidth: 0, padding: "4px 2px", fontSize: "11px" }}
+                        onClick={() => {
+                          const targetActorId = selectedActorId || (party[0] ? party[0].id : 1);
+                          if (!selectedActorId && targetActorId) setSelectedActorId(targetActorId);
+                          addPinnedVar(c.id);
+                        }}
+                      >
+                        {t.scanPinToActor}
+                      </DialogButton>
+                    </Focusable>
+                  </div>
+                </PanelSectionRow>
+              ))}
+          </PanelSection>
+
           <PanelSection title={t.secTeleport}>
             <PanelSectionRow>
               <ButtonItem layout="below" onClick={loadMaps}>
