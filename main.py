@@ -133,9 +133,117 @@ def _http_request(method: str, path: str, payload: Optional[Dict[str, Any]] = No
         return {"ok": False, "connected": False, "error": str(err)}
 
 
+def _extract_candidate_dirs_from_proc() -> List[Path]:
+    """Inspect /proc to find directories of currently running games (native or Proton/Wine)."""
+    candidates: List[Path] = []
+    seen = set()
+    proc_root = Path("/proc")
+    if not proc_root.is_dir():
+        return candidates
+
+    def _add_dir(p: Path):
+        try:
+            if not p.is_dir():
+                return
+            resolved = str(p.resolve())
+        except Exception:
+            return
+        if resolved not in seen:
+            seen.add(resolved)
+            candidates.append(p)
+
+    for entry in proc_root.iterdir():
+        if not entry.name.isdigit():
+            continue
+
+        # 1. Check working directory (cwd)
+        try:
+            cwd = Path(os.readlink(entry / "cwd"))
+            _add_dir(cwd)
+            if cwd.parent != cwd:
+                _add_dir(cwd.parent)
+        except Exception:
+            pass
+
+        # 2. Check cmdline for Linux paths or Wine/Proton Z:\ paths
+        try:
+            raw = (entry / "cmdline").read_bytes()
+            if not raw:
+                continue
+            parts = [p.decode("utf-8", errors="ignore") for p in raw.split(b"\x00") if p]
+            for arg in parts:
+                cleaned = arg.strip().strip('"').strip("'")
+                if not cleaned:
+                    continue
+                # Convert Wine Z:\path\to\Game.exe -> /path/to/Game.exe
+                if len(cleaned) >= 3 and cleaned[1:3] in (":\\", ":/"):
+                    if cleaned[0].lower() == "z":
+                        cleaned = "/" + cleaned[3:].replace("\\", "/")
+                    else:
+                        continue
+                if cleaned.startswith("/") and (
+                    cleaned.lower().endswith(".exe")
+                    or "/common/" in cleaned
+                    or "/games/" in cleaned.lower()
+                    or "nw" in cleaned.lower()
+                ):
+                    p = Path(cleaned)
+                    parent = p.parent
+                    _add_dir(parent)
+                    if parent.parent != parent:
+                        _add_dir(parent.parent)
+        except Exception:
+            pass
+
+    return candidates
+
+
+def _build_game_entry(folder: Path, info: Dict[str, Any]) -> Dict[str, Any]:
+    resolved = str(folder.resolve())
+    plugins_js: Path = info["plugins_js"]
+    bridge_file: Path = info["plugins_dir"] / BRIDGE_FILENAME
+    backup_file: Path = plugins_js.with_suffix(".js.decky_bak")
+
+    injected = False
+    try:
+        text = plugins_js.read_text(encoding="utf-8", errors="ignore")
+        injected = bridge_file.is_file() and f'"{BRIDGE_PLUGIN_NAME}"' in text
+    except Exception:
+        injected = False
+
+    return {
+        "name": folder.name,
+        "path": resolved,
+        "engine": info["engine"],
+        "injected": injected,
+        "hasBackup": backup_file.is_file(),
+    }
+
+
 class Plugin:
     def _bridge_source_path(self) -> Path:
         return Path(decky.DECKY_PLUGIN_DIR) / "py_modules" / "rpgm_bridge" / BRIDGE_FILENAME
+
+    async def scan_running_games(self) -> Dict[str, Any]:
+        """Detect currently running RPG Maker MV/MZ games via /proc."""
+        games: List[Dict[str, Any]] = []
+        seen_paths = set()
+
+        for folder in _extract_candidate_dirs_from_proc():
+            info = _find_rpgm_js_dir(folder)
+            if not info:
+                continue
+            try:
+                resolved = str(folder.resolve())
+            except Exception:
+                continue
+            if resolved in seen_paths:
+                continue
+            seen_paths.add(resolved)
+            games.append(_build_game_entry(folder, info))
+
+        games.sort(key=lambda g: g["name"].lower())
+        return {"ok": True, "games": games}
 
     async def scan_games(self, custom_dirs: Optional[List[str]] = None) -> Dict[str, Any]:
         """Scan Steam libraries and optional custom folders for RPG Maker MV/MZ games."""
@@ -167,27 +275,7 @@ class Plugin:
                 if resolved in seen_paths:
                     continue
                 seen_paths.add(resolved)
-
-                plugins_js: Path = info["plugins_js"]
-                bridge_file: Path = info["plugins_dir"] / BRIDGE_FILENAME
-                backup_file: Path = plugins_js.with_suffix(".js.decky_bak")
-
-                injected = False
-                try:
-                    text = plugins_js.read_text(encoding="utf-8", errors="ignore")
-                    injected = bridge_file.is_file() and f'"{BRIDGE_PLUGIN_NAME}"' in text
-                except Exception:
-                    injected = False
-
-                games.append(
-                    {
-                        "name": folder.name,
-                        "path": resolved,
-                        "engine": info["engine"],
-                        "injected": injected,
-                        "hasBackup": backup_file.is_file(),
-                    }
-                )
+                games.append(_build_game_entry(folder, info))
 
         games.sort(key=lambda g: g["name"].lower())
         return {"ok": True, "games": games}

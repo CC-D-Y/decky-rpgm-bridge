@@ -34,6 +34,11 @@ function detectSystemLang(): Lang {
 
 const I18N: Record<Lang, Record<string, string>> = {
   "zh-TW": {
+    secRunning: "目前執行中遊戲",
+    noRunning: "未偵測到正在執行的 RPG Maker MV/MZ 遊戲",
+    rescanRunning: "重新偵測執行中遊戲",
+    runningInjectedNeedRestart: "已注入橋接（若未連線，請重開一次遊戲）",
+    runningNotInjected: "尚未注入（點選注入後重開遊戲即可連線）",
     secLive: "即時控制",
     statusLabel: "狀態：",
     statusConnected: "● 已連線",
@@ -63,11 +68,12 @@ const I18N: Record<Lang, Record<string, string>> = {
     varId: "變數 ID (Variable)",
     varVal: "變數新數值",
     writeVar: "寫入變數",
-    secGames: "RPGM 遊戲注入管理",
+    secGames: "資料夾掃描（手動）",
     customPath: "額外掃描資料夾（選填，如 /home/deck/Games）",
     scanning: "掃描中...",
-    rescan: "重新掃描 RPG Maker 遊戲",
-    noGames: "未在 Steam 遊戲庫找到 MV/MZ 遊戲，可在上方填入非 Steam 遊戲資料夾路徑。",
+    scanFolders: "掃描 Steam 與自訂資料夾",
+    scanHint: "預設不自動掃描硬碟，需要一次管理所有遊戲時再點擊上方按鈕。",
+    noGames: "未在資料夾找到 MV/MZ 遊戲，可在上方填入非 Steam 遊戲資料夾路徑。",
     injectedDesc: "已注入橋接（點選還原）",
     notInjectedDesc: "未注入（點選一鍵注入）",
     btnUninject: "移除注入並還原",
@@ -80,6 +86,11 @@ const I18N: Record<Lang, Record<string, string>> = {
     unknownError: "未知錯誤",
   },
   "zh-CN": {
+    secRunning: "当前运行中游戏",
+    noRunning: "未检测到正在运行的 RPG Maker MV/MZ 游戏",
+    rescanRunning: "重新检测运行中游戏",
+    runningInjectedNeedRestart: "已注入桥接（若未连接，请重启一次游戏）",
+    runningNotInjected: "尚未注入（点击注入后重启游戏即可连接）",
     secLive: "实时控制",
     statusLabel: "状态：",
     statusConnected: "● 已连接",
@@ -109,11 +120,12 @@ const I18N: Record<Lang, Record<string, string>> = {
     varId: "变量 ID (Variable)",
     varVal: "变量新数值",
     writeVar: "写入变量",
-    secGames: "RPGM 游戏注入管理",
+    secGames: "文件夹扫描（手动）",
     customPath: "额外扫描文件夹（选填，如 /home/deck/Games）",
     scanning: "扫描中...",
-    rescan: "重新扫描 RPG Maker 游戏",
-    noGames: "未在 Steam 游戏库找到 MV/MZ 游戏，可在上方填入非 Steam 游戏文件夹路径。",
+    scanFolders: "扫描 Steam 与自定义文件夹",
+    scanHint: "默认不自动扫描硬盘，需要批量管理游戏时再点击上方按钮。",
+    noGames: "未在文件夹找到 MV/MZ 游戏，可在上方填入非 Steam 游戏文件夹路径。",
     injectedDesc: "已注入桥接（点击还原）",
     notInjectedDesc: "未注入（点击一键注入）",
     btnUninject: "移除注入并还原",
@@ -126,6 +138,11 @@ const I18N: Record<Lang, Record<string, string>> = {
     unknownError: "未知错误",
   },
   en: {
+    secRunning: "Running Game",
+    noRunning: "No running RPG Maker MV/MZ game detected",
+    rescanRunning: "Refresh Running Games",
+    runningInjectedNeedRestart: "Injected (restart game once if not connected)",
+    runningNotInjected: "Not injected (inject & restart game to connect)",
     secLive: "Live Control",
     statusLabel: "Status: ",
     statusConnected: "● Connected",
@@ -155,11 +172,12 @@ const I18N: Record<Lang, Record<string, string>> = {
     varId: "Variable ID",
     varVal: "New Value",
     writeVar: "Write Variable",
-    secGames: "RPGM Injection Manager",
+    secGames: "Folder Scan (Manual)",
     customPath: "Extra scan folder (optional, e.g. /home/deck/Games)",
     scanning: "Scanning...",
-    rescan: "Rescan RPG Maker Games",
-    noGames: "No MV/MZ games found in Steam libraries. Add a custom folder above for non-Steam games.",
+    scanFolders: "Scan Steam & Custom Folders",
+    scanHint: "Disk scanning is off by default. Click above if you want to manage all installed games.",
+    noGames: "No MV/MZ games found. Add a custom folder above for non-Steam games.",
     injectedDesc: "Injected (click to restore)",
     notInjectedDesc: "Not injected (click to inject)",
     btnUninject: "Uninject & Restore",
@@ -218,6 +236,7 @@ interface BridgeStatus {
   error?: string;
 }
 
+const scanRunningGames = callable<[], { ok: boolean; games: GameEntry[] }>("scan_running_games");
 const scanGames = callable<[customDirs?: string[]], { ok: boolean; games: GameEntry[] }>("scan_games");
 const injectGame = callable<[gamePath: string], { ok: boolean; message?: string; error?: string }>("inject_game");
 const uninjectGame = callable<[gamePath: string], { ok: boolean; message?: string; error?: string }>("uninject_game");
@@ -227,7 +246,9 @@ const sendBridgeAction = callable<[payload: Record<string, unknown>], Record<str
 function Content() {
   const [langSetting, setLangSetting] = useState<LangSetting>(getInitialLangSetting);
   const [status, setStatus] = useState<BridgeStatus>({ ok: false, connected: false });
+  const [runningGames, setRunningGames] = useState<GameEntry[]>([]);
   const [games, setGames] = useState<GameEntry[]>([]);
+  const [hasScannedFolders, setHasScannedFolders] = useState(false);
   const [loadingGames, setLoadingGames] = useState(false);
   const [customPath, setCustomPath] = useState("");
   const [switchId, setSwitchId] = useState("1");
@@ -246,10 +267,13 @@ function Content() {
     }
   };
 
-  const refreshStatus = useCallback(async () => {
+  const refreshStatusAndRunning = useCallback(async () => {
     try {
-      const res = await getBridgeStatus();
-      setStatus(res);
+      const [statusRes, runningRes] = await Promise.all([getBridgeStatus(), scanRunningGames()]);
+      setStatus(statusRes);
+      if (runningRes.ok) {
+        setRunningGames(runningRes.games);
+      }
     } catch {
       setStatus({ ok: false, connected: false });
     }
@@ -262,6 +286,7 @@ function Content() {
       const res = await scanGames(customDirs);
       if (res.ok) {
         setGames(res.games);
+        setHasScannedFolders(true);
       }
     } finally {
       setLoadingGames(false);
@@ -269,11 +294,10 @@ function Content() {
   }, [customPath]);
 
   useEffect(() => {
-    refreshStatus();
-    refreshGames();
-    const timer = setInterval(refreshStatus, 2500);
+    refreshStatusAndRunning();
+    const timer = setInterval(refreshStatusAndRunning, 2500);
     return () => clearInterval(timer);
-  }, [refreshStatus, refreshGames]);
+  }, [refreshStatusAndRunning]);
 
   const runAction = async (payload: Record<string, unknown>, toastBody?: string) => {
     const res = await sendBridgeAction(payload);
@@ -281,7 +305,7 @@ function Content() {
       if (toastBody) {
         toaster.toast({ title: "RPGM Bridge", body: toastBody });
       }
-      await refreshStatus();
+      await refreshStatusAndRunning();
     } else {
       toaster.toast({
         title: t.actionFailed,
@@ -297,7 +321,10 @@ function Content() {
         title: "RPGM Bridge",
         body: res.message || (game.injected ? t.btnUninject : t.btnInject),
       });
-      await refreshGames();
+      await refreshStatusAndRunning();
+      if (hasScannedFolders) {
+        await refreshGames();
+      }
     } else {
       toaster.toast({ title: t.opFailed, body: res.error || t.unknownError });
     }
@@ -412,7 +439,34 @@ function Content() {
         )}
       </PanelSection>
 
-      {/* 區塊二：開關 / 變數 */}
+      {/* 區塊二：目前執行中遊戲（透過 /proc 自動偵測） */}
+      <PanelSection title={t.secRunning}>
+        {runningGames.length === 0 ? (
+          <PanelSectionRow>
+            <div style={{ fontSize: "12px", color: "#aaa" }}>{t.noRunning}</div>
+          </PanelSectionRow>
+        ) : (
+          runningGames.map((g) => (
+            <PanelSectionRow key={g.path}>
+              <ButtonItem
+                layout="below"
+                label={`${g.name} [${g.engine}]`}
+                description={g.injected ? t.runningInjectedNeedRestart : t.runningNotInjected}
+                onClick={() => handleToggleInject(g)}
+              >
+                {g.injected ? t.btnUninject : t.btnInject}
+              </ButtonItem>
+            </PanelSectionRow>
+          ))
+        )}
+        <PanelSectionRow>
+          <ButtonItem layout="below" onClick={refreshStatusAndRunning}>
+            {t.rescanRunning}
+          </ButtonItem>
+        </PanelSectionRow>
+      </PanelSection>
+
+      {/* 區塊三：開關 / 變數 */}
       {status.inGame && (
         <PanelSection title={t.secVars}>
           <PanelSectionRow>
@@ -483,7 +537,7 @@ function Content() {
         </PanelSection>
       )}
 
-      {/* 區塊三：自動掃描與一鍵注入管理 */}
+      {/* 區塊四：手動資料夾掃描（預設不自動執行） */}
       <PanelSection title={t.secGames}>
         <PanelSectionRow>
           <TextField
@@ -494,11 +548,21 @@ function Content() {
         </PanelSectionRow>
         <PanelSectionRow>
           <ButtonItem layout="below" disabled={loadingGames} onClick={refreshGames}>
-            {loadingGames ? t.scanning : `${t.rescan} (${games.length})`}
+            {loadingGames
+              ? t.scanning
+              : hasScannedFolders
+              ? `${t.scanFolders} (${games.length})`
+              : t.scanFolders}
           </ButtonItem>
         </PanelSectionRow>
 
-        {games.length === 0 && !loadingGames && (
+        {!hasScannedFolders && !loadingGames && (
+          <PanelSectionRow>
+            <div style={{ fontSize: "12px", color: "#aaa" }}>{t.scanHint}</div>
+          </PanelSectionRow>
+        )}
+
+        {hasScannedFolders && games.length === 0 && !loadingGames && (
           <PanelSectionRow>
             <div style={{ fontSize: "12px", color: "#aaa" }}>{t.noGames}</div>
           </PanelSectionRow>
@@ -518,7 +582,7 @@ function Content() {
         ))}
       </PanelSection>
 
-      {/* 區塊四：外掛設定（語言切換） */}
+      {/* 區塊五：外掛設定（語言切換） */}
       <PanelSection title={t.secSettings}>
         <PanelSectionRow>
           <DropdownItem
