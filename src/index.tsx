@@ -194,6 +194,9 @@ const I18N: Record<Lang, Record<string, string>> = {
     mapZoomFit: "適中",
     mapCenterPlayer: "🎯 主角",
     mapCenterTarget: "🎯 目標",
+    mapPadHint: "🎮 十字鍵: 移格 · A: 傳送 · L1/R1: 縮放 · X: 回主角 · B: 關閉",
+    miniPadFocusHint: "按 A 進入十字鍵微調格子",
+    miniPadActiveHint: "🎮 微調中：十字鍵移格 · A 傳送 · B 退出",
     fastTeleportLabel: "快速傳送（不詢問）",
     fastTeleportDesc: "開啟後可直接傳送，且連點地圖同一格兩下即立刻傳送",
     inBattleBadge: "戰鬥中",
@@ -400,6 +403,9 @@ const I18N: Record<Lang, Record<string, string>> = {
     mapZoomFit: "适中",
     mapCenterPlayer: "🎯 主角",
     mapCenterTarget: "🎯 目标",
+    mapPadHint: "🎮 十字键: 移格 · A: 传送 · L1/R1: 缩放 · X: 回主角 · B: 关闭",
+    miniPadFocusHint: "按 A 进入十字键微调格子",
+    miniPadActiveHint: "🎮 微调中：十字键移格 · A 传送 · B 退出",
     fastTeleportLabel: "快速传送（不询问）",
     fastTeleportDesc: "开启后可直接传送，且连点地图同一格两下即立刻传送",
     inBattleBadge: "战斗中",
@@ -599,6 +605,9 @@ const I18N: Record<Lang, Record<string, string>> = {
     mapZoomFit: "Fit",
     mapCenterPlayer: "🎯 Player",
     mapCenterTarget: "🎯 Target",
+    mapPadHint: "🎮 D-Pad: Move · A: Teleport · L1/R1: Zoom · X: Center · B: Close",
+    miniPadFocusHint: "Press A for D-Pad fine-tuning",
+    miniPadActiveHint: "🎮 D-Pad: Move · A: Teleport · B: Exit",
     fastTeleportLabel: "Fast Teleport (No Prompt)",
     fastTeleportDesc: "Skip confirmation and double-tap the same map tile to teleport immediately",
     inBattleBadge: "In Battle",
@@ -1322,6 +1331,7 @@ function MapPreviewCanvas({
 function ExpandedMapModal({
   title,
   hint,
+  padHint,
   teleportText,
   closeText,
   fitText,
@@ -1340,6 +1350,7 @@ function ExpandedMapModal({
 }: {
   title: string;
   hint: string;
+  padHint: string;
   teleportText: string;
   closeText: string;
   fitText: string;
@@ -1357,7 +1368,7 @@ function ExpandedMapModal({
   closeModal?: () => void;
 }) {
   const VIEWPORT_W = 920;
-  const VIEWPORT_H = 510;
+  const VIEWPORT_H = 500;
   const fitTileSize = Math.max(
     2,
     Math.min(20, Math.floor(Math.min(VIEWPORT_W / Math.max(1, data.width), VIEWPORT_H / Math.max(1, data.height))))
@@ -1365,7 +1376,16 @@ function ExpandedMapModal({
   const [selX, setSelX] = useState(initialX);
   const [selY, setSelY] = useState(initialY);
   const [tileSize, setTileSize] = useState(fitTileSize);
+  const [mapFocused, setMapFocused] = useState(true);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const mapFocusRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const id = requestAnimationFrame(() => {
+      mapFocusRef.current?.focus();
+    });
+    return () => cancelAnimationFrame(id);
+  }, []);
 
   const centerOnTile = useCallback((tx: number, ty: number, ts: number) => {
     requestAnimationFrame(() => {
@@ -1378,12 +1398,40 @@ function ExpandedMapModal({
     });
   }, []);
 
+  const ensureTileVisible = useCallback((tx: number, ty: number, ts: number) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const px = 8 + tx * ts;
+    const py = 8 + ty * ts;
+    const margin = Math.max(ts * 2, 40);
+    if (px < el.scrollLeft + margin) {
+      el.scrollLeft = Math.max(0, px - margin);
+    } else if (px + ts > el.scrollLeft + el.clientWidth - margin) {
+      el.scrollLeft = px + ts - el.clientWidth + margin;
+    }
+    if (py < el.scrollTop + margin) {
+      el.scrollTop = Math.max(0, py - margin);
+    } else if (py + ts > el.scrollTop + el.clientHeight - margin) {
+      el.scrollTop = py + ts - el.clientHeight + margin;
+    }
+  }, []);
+
+  const moveCursor = (dx: number, dy: number) => {
+    const nx = Math.max(0, Math.min(data.width - 1, selX + dx));
+    const ny = Math.max(0, Math.min(data.height - 1, selY + dy));
+    if (nx === selX && ny === selY) return;
+    setSelX(nx);
+    setSelY(ny);
+    onPick(nx, ny);
+    ensureTileVisible(nx, ny, tileSize);
+  };
+
   const applyZoom = (nextTs: number, overrideFocusX?: number, overrideFocusY?: number) => {
     const clamped = Math.max(fitTileSize, Math.min(28, nextTs));
     if (clamped === tileSize) return;
     const el = scrollRef.current;
-    let focusX = overrideFocusX !== undefined ? overrideFocusX : (playerX !== undefined ? playerX : selX);
-    let focusY = overrideFocusY !== undefined ? overrideFocusY : (playerY !== undefined ? playerY : selY);
+    let focusX = overrideFocusX !== undefined ? overrideFocusX : selX;
+    let focusY = overrideFocusY !== undefined ? overrideFocusY : selY;
     if (overrideFocusX === undefined && el && tileSize > fitTileSize) {
       focusX = (el.scrollLeft + el.clientWidth / 2 - 8) / tileSize;
       focusY = (el.scrollTop + el.clientHeight / 2 - 8) / tileSize;
@@ -1399,7 +1447,7 @@ function ExpandedMapModal({
 
   return (
     <ModalRoot closeModal={closeModal} bAllowFullSize={true}>
-      <div
+      <Focusable
         style={{
           display: "flex",
           flexDirection: "column",
@@ -1407,6 +1455,22 @@ function ExpandedMapModal({
           alignItems: "center",
           width: "100%",
           padding: "2px 0 0",
+        }}
+        onButtonDown={(e: any) => {
+          const btn = e?.detail?.button;
+          if (btn === GamepadButton.BUMPER_LEFT) {
+            e.preventDefault?.();
+            e.stopPropagation?.();
+            applyZoom(tileSize <= 10 ? tileSize - 2 : Math.round(tileSize / 1.35));
+          } else if (btn === GamepadButton.BUMPER_RIGHT) {
+            e.preventDefault?.();
+            e.stopPropagation?.();
+            applyZoom(Math.max(tileSize + 3, Math.round(tileSize * 1.4)));
+          } else if (btn === GamepadButton.SECONDARY) {
+            e.preventDefault?.();
+            e.stopPropagation?.();
+            centerOnTile(hasPlayer ? (playerX as number) : selX, hasPlayer ? (playerY as number) : selY, tileSize);
+          }
         }}
       >
         <div
@@ -1494,34 +1558,81 @@ function ExpandedMapModal({
             {closeText}
           </DialogButton>
         </Focusable>
-        <MapPreviewCanvas
-          data={data}
-          maxWidth={VIEWPORT_W}
-          maxHeight={VIEWPORT_H}
-          forcedTileSize={tileSize}
-          scrollable={true}
-          scrollRef={scrollRef}
-          onPinchZoom={(nextTs, fx, fy) => applyZoom(nextTs, fx, fy)}
-          playerX={playerX}
-          playerY={playerY}
-          targetX={selX}
-          targetY={selY}
-          legendLabels={legendLabels}
-          onPick={(x, y) => {
-            setSelX(x);
-            setSelY(y);
-            onPick(x, y);
+        <Focusable
+          ref={mapFocusRef}
+          tabIndex={0}
+          onFocus={() => setMapFocused(true)}
+          onBlur={() => setMapFocused(false)}
+          onGamepadDirection={(e: any) => {
+            const btn = e?.detail?.button;
+            if (btn === GamepadButton.DIR_UP) {
+              e.preventDefault?.();
+              e.stopPropagation?.();
+              moveCursor(0, -1);
+            } else if (btn === GamepadButton.DIR_DOWN) {
+              e.preventDefault?.();
+              e.stopPropagation?.();
+              moveCursor(0, 1);
+            } else if (btn === GamepadButton.DIR_LEFT) {
+              e.preventDefault?.();
+              e.stopPropagation?.();
+              moveCursor(-1, 0);
+            } else if (btn === GamepadButton.DIR_RIGHT) {
+              e.preventDefault?.();
+              e.stopPropagation?.();
+              moveCursor(1, 0);
+            }
           }}
-          onDoublePick={
-            fastTeleport
-              ? (x, y) => {
-                  onTeleport(x, y);
-                  if (closeModal) closeModal();
-                }
-              : undefined
-          }
-        />
-      </div>
+          onButtonDown={(e: any) => {
+            const btn = e?.detail?.button;
+            if (btn === GamepadButton.OK) {
+              e.preventDefault?.();
+              e.stopPropagation?.();
+              onTeleport(selX, selY);
+              if (closeModal) closeModal();
+            }
+          }}
+          style={{
+            width: "100%",
+            outline: "none",
+            borderRadius: "8px",
+            boxShadow: mapFocused ? "0 0 0 2px #38bdf8" : "none",
+            padding: "2px",
+          }}
+        >
+          <MapPreviewCanvas
+            data={data}
+            maxWidth={VIEWPORT_W}
+            maxHeight={VIEWPORT_H}
+            forcedTileSize={tileSize}
+            scrollable={true}
+            scrollRef={scrollRef}
+            onPinchZoom={(nextTs, fx, fy) => applyZoom(nextTs, fx, fy)}
+            playerX={playerX}
+            playerY={playerY}
+            targetX={selX}
+            targetY={selY}
+            legendLabels={legendLabels}
+            onPick={(x, y) => {
+              setSelX(x);
+              setSelY(y);
+              onPick(x, y);
+              mapFocusRef.current?.focus();
+            }}
+            onDoublePick={
+              fastTeleport
+                ? (x, y) => {
+                    onTeleport(x, y);
+                    if (closeModal) closeModal();
+                  }
+                : undefined
+            }
+          />
+        </Focusable>
+        <div style={{ fontSize: "10px", color: "#94a3b8", textAlign: "center" }}>
+          {padHint}
+        </div>
+      </Focusable>
     </ModalRoot>
   );
 }
@@ -1724,6 +1835,8 @@ function Content() {
     setSelectedMapIdRaw(id);
   }, []);
   const [mapPreview, setMapPreview] = useState<MapPreviewData | null>(null);
+  const [miniPadActive, setMiniPadActive] = useState(false);
+  const [miniPadFocused, setMiniPadFocused] = useState(false);
   const [tpX, setTpXRaw] = useState(persistedTpX);
   const [tpY, setTpYRaw] = useState(persistedTpY);
   const [fastTeleport, setFastTeleport] = useState<boolean>(() => {
@@ -3321,27 +3434,100 @@ function Content() {
                       whiteSpace: "nowrap",
                     }}
                   >
-                    #{mapPreview.id} {maps.find((m) => m.id === mapPreview.id)?.name || ""} ({mapPreview.width}x{mapPreview.height})
+                    #{mapPreview.id} {maps.find((m) => m.id === mapPreview.id)?.name || ""} ({mapPreview.width}x{mapPreview.height}) · ({tpX}, {tpY})
                   </div>
-                  <MapPreviewCanvas
-                    data={mapPreview}
-                    maxWidth={272}
-                    maxHeight={184}
-                    playerX={status.mapId === mapPreview.id ? status.x : undefined}
-                    playerY={status.mapId === mapPreview.id ? status.y : undefined}
-                    targetX={Number(tpX || 0)}
-                    targetY={Number(tpY || 0)}
-                    legendLabels={mapLegendLabels}
-                    onPick={(x, y) => {
-                      setTpX(String(x));
-                      setTpY(String(y));
+                  <Focusable
+                    tabIndex={0}
+                    onFocus={() => setMiniPadFocused(true)}
+                    onBlur={() => {
+                      setMiniPadFocused(false);
+                      setMiniPadActive(false);
                     }}
-                    onDoublePick={
-                      fastTeleport
-                        ? (x, y) => executeTeleport(mapPreview.id, x, y, true)
-                        : undefined
-                    }
-                  />
+                    onGamepadDirection={(e: any) => {
+                      if (!miniPadActive) return;
+                      const btn = e?.detail?.button;
+                      const cx = Math.max(0, Math.min(mapPreview.width - 1, Number(tpX || 0)));
+                      const cy = Math.max(0, Math.min(mapPreview.height - 1, Number(tpY || 0)));
+                      if (btn === GamepadButton.DIR_UP) {
+                        e.preventDefault?.();
+                        e.stopPropagation?.();
+                        setTpY(String(Math.max(0, cy - 1)));
+                      } else if (btn === GamepadButton.DIR_DOWN) {
+                        e.preventDefault?.();
+                        e.stopPropagation?.();
+                        setTpY(String(Math.min(mapPreview.height - 1, cy + 1)));
+                      } else if (btn === GamepadButton.DIR_LEFT) {
+                        e.preventDefault?.();
+                        e.stopPropagation?.();
+                        setTpX(String(Math.max(0, cx - 1)));
+                      } else if (btn === GamepadButton.DIR_RIGHT) {
+                        e.preventDefault?.();
+                        e.stopPropagation?.();
+                        setTpX(String(Math.min(mapPreview.width - 1, cx + 1)));
+                      }
+                    }}
+                    onButtonDown={(e: any) => {
+                      const btn = e?.detail?.button;
+                      if (!miniPadActive && btn === GamepadButton.OK) {
+                        e.preventDefault?.();
+                        e.stopPropagation?.();
+                        setMiniPadActive(true);
+                      } else if (miniPadActive && btn === GamepadButton.OK) {
+                        e.preventDefault?.();
+                        e.stopPropagation?.();
+                        setMiniPadActive(false);
+                        executeTeleport(mapPreview.id, Number(tpX || 0), Number(tpY || 0));
+                      } else if (miniPadActive && btn === GamepadButton.CANCEL) {
+                        e.preventDefault?.();
+                        e.stopPropagation?.();
+                        setMiniPadActive(false);
+                      }
+                    }}
+                    style={{
+                      width: "100%",
+                      outline: "none",
+                      borderRadius: "8px",
+                      padding: "2px",
+                      boxShadow: miniPadActive
+                        ? "0 0 0 2px #38bdf8"
+                        : miniPadFocused
+                        ? "0 0 0 1px rgba(128,212,255,0.6)"
+                        : "none",
+                    }}
+                  >
+                    <MapPreviewCanvas
+                      data={mapPreview}
+                      maxWidth={272}
+                      maxHeight={184}
+                      playerX={status.mapId === mapPreview.id ? status.x : undefined}
+                      playerY={status.mapId === mapPreview.id ? status.y : undefined}
+                      targetX={Number(tpX || 0)}
+                      targetY={Number(tpY || 0)}
+                      legendLabels={mapLegendLabels}
+                      onPick={(x, y) => {
+                        setTpX(String(x));
+                        setTpY(String(y));
+                      }}
+                      onDoublePick={
+                        fastTeleport
+                          ? (x, y) => executeTeleport(mapPreview.id, x, y, true)
+                          : undefined
+                      }
+                    />
+                    {(miniPadActive || miniPadFocused) && (
+                      <div
+                        style={{
+                          fontSize: "10px",
+                          color: miniPadActive ? "#38bdf8" : "#94a3b8",
+                          textAlign: "center",
+                          marginTop: "2px",
+                          fontWeight: miniPadActive ? 700 : 400,
+                        }}
+                      >
+                        {miniPadActive ? t.miniPadActiveHint : t.miniPadFocusHint}
+                      </div>
+                    )}
+                  </Focusable>
                   <Focusable
                     style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px", width: "100%" }}
                     flow-children="horizontal"
@@ -3360,6 +3546,7 @@ function Content() {
                           <ExpandedMapModal
                             title={mapName}
                             hint={t.mapPreviewHint}
+                            padHint={t.mapPadHint}
                             teleportText={t.teleportBtn}
                             closeText={t.mapModalClose}
                             fitText={t.mapZoomFit}
