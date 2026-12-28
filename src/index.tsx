@@ -1427,6 +1427,15 @@ function Content() {
     }
   }, []);
 
+  const loadMapPreview = useCallback(async (mid: number) => {
+    const res = await bridgeGet(`/mapdata?id=${mid}`);
+    if (res.ok && typeof res.width === "number" && typeof res.tiles === "string") {
+      setMapPreview(res as unknown as MapPreviewData);
+    } else {
+      setMapPreview(null);
+    }
+  }, []);
+
   const jumpToCurrentMap = useCallback(
     (mapList?: MapEntry[]) => {
       if (!status.mapId) return;
@@ -1468,15 +1477,6 @@ function Content() {
       }
     }
   }, [selectedMapId, setSelectedMapId, status.mapId, loadMapPreview]);
-
-  const loadMapPreview = useCallback(async (mid: number) => {
-    const res = await bridgeGet(`/mapdata?id=${mid}`);
-    if (res.ok && typeof res.width === "number" && typeof res.tiles === "string") {
-      setMapPreview(res as unknown as MapPreviewData);
-    } else {
-      setMapPreview(null);
-    }
-  }, []);
 
   const loadVariablesList = useCallback(async () => {
     const res = await bridgeGet("/variables");
