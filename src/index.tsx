@@ -5,6 +5,7 @@ import {
   DialogButton,
   DropdownItem,
   Focusable,
+  GamepadButton,
   PanelSection,
   PanelSectionRow,
   SliderField,
@@ -1153,8 +1154,21 @@ function Content() {
     { key: "manage", label: t.tabManage },
   ];
 
+  const handleGamepadTabSwitch = (evt: any) => {
+    const btn = evt && evt.detail ? evt.detail.button : undefined;
+    if (btn !== GamepadButton.BUMPER_LEFT && btn !== GamepadButton.BUMPER_RIGHT) return;
+    const keys: TabKey[] = ["quick", "party", "items", "adv", "manage"];
+    const idx = keys.indexOf(tab);
+    const nextIdx =
+      btn === GamepadButton.BUMPER_RIGHT
+        ? (idx + 1) % keys.length
+        : (idx - 1 + keys.length) % keys.length;
+    setTab(keys[nextIdx]);
+    if (typeof evt.stopPropagation === "function") evt.stopPropagation();
+  };
+
   return (
-    <>
+    <Focusable onButtonDown={handleGamepadTabSwitch}>
       {/* 固定頂部：連線狀態 + 重啟提醒 + 五大分頁切換 */}
       <PanelSection>
         <PanelSectionRow>
@@ -2278,7 +2292,7 @@ function Content() {
           </PanelSection>
         </>
       )}
-    </>
+    </Focusable>
   );
 }
 
