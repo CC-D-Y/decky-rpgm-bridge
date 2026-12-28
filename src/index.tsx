@@ -233,6 +233,8 @@ const I18N: Record<Lang, Record<string, string>> = {
     btnMoveDown: "↓ 下移",
     btnHideField: "隱藏此基礎欄位",
     btnDeleteField: "刪除此自訂變數",
+    btnCloseEditor: "收起",
+    btnSaveAlias: "儲存名稱",
     secAddVarToActor: "搜尋並新增變數到此角色",
     addPinnedSearch: "搜尋變數名稱、ID 或輸入數值（如 170）",
     btnAddById: "依輸入的變數 ID 加入",
@@ -405,6 +407,8 @@ const I18N: Record<Lang, Record<string, string>> = {
     btnMoveDown: "↓ 下移",
     btnHideField: "隐藏此基础栏位",
     btnDeleteField: "删除此自定义变量",
+    btnCloseEditor: "收起",
+    btnSaveAlias: "保存名称",
     secAddVarToActor: "搜索并新增变量到此角色",
     addPinnedSearch: "搜索变量名称、ID 或输入数值（如 170）",
     btnAddById: "按输入的变量 ID 加入",
@@ -572,6 +576,8 @@ const I18N: Record<Lang, Record<string, string>> = {
     btnMoveDown: "↓ Move Down",
     btnHideField: "Hide Base Field",
     btnDeleteField: "Remove Custom Variable",
+    btnCloseEditor: "Close",
+    btnSaveAlias: "Save Name",
     secAddVarToActor: "Add Variable to This Actor",
     addPinnedSearch: "Search name, ID, or current value (e.g. 170)",
     btnAddById: "Add by Variable ID",
@@ -794,94 +800,6 @@ function CustomItemQtyModal({
   );
 }
 
-function EditLayoutFieldModal({
-  title,
-  aliasLabel,
-  defaultName,
-  initialAlias,
-  isBase,
-  okText,
-  cancelText,
-  moveUpText,
-  moveDownText,
-  hideOrDeleteText,
-  onSaveAlias,
-  onMove,
-  onHideOrDelete,
-  closeModal,
-}: {
-  title: string;
-  aliasLabel: string;
-  defaultName: string;
-  initialAlias: string;
-  isBase: boolean;
-  okText: string;
-  cancelText: string;
-  moveUpText: string;
-  moveDownText: string;
-  hideOrDeleteText: string;
-  onSaveAlias: (alias: string) => void;
-  onMove: (delta: -1 | 1) => void;
-  onHideOrDelete: () => void;
-  closeModal?: () => void;
-}) {
-  const [alias, setAlias] = useState(initialAlias);
-  return (
-    <ConfirmModal
-      strTitle={`${title}: ${defaultName}`}
-      strOKButtonText={okText}
-      strCancelButtonText={cancelText}
-      closeModal={closeModal}
-      onOK={() => onSaveAlias(alias.trim())}
-    >
-      <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-        <TextField
-          label={aliasLabel}
-          value={alias}
-          onChange={(e) => setAlias(e.target.value)}
-        />
-        <Focusable
-          style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px" }}
-          flow-children="horizontal"
-        >
-          <DialogButton
-            style={{ minWidth: 0, padding: "6px 4px", fontSize: "12px" }}
-            onClick={() => {
-              onMove(-1);
-              if (closeModal) closeModal();
-            }}
-          >
-            {moveUpText}
-          </DialogButton>
-          <DialogButton
-            style={{ minWidth: 0, padding: "6px 4px", fontSize: "12px" }}
-            onClick={() => {
-              onMove(1);
-              if (closeModal) closeModal();
-            }}
-          >
-            {moveDownText}
-          </DialogButton>
-        </Focusable>
-        <DialogButton
-          style={{
-            minWidth: 0,
-            padding: "6px 4px",
-            fontSize: "12px",
-            color: isBase ? "#f5c542" : "#ff7875",
-          }}
-          onClick={() => {
-            onHideOrDelete();
-            if (closeModal) closeModal();
-          }}
-        >
-          {hideOrDeleteText}
-        </DialogButton>
-      </div>
-    </ConfirmModal>
-  );
-}
-
 function Content() {
   const [langSetting, setLangSetting] = useState<LangSetting>(getInitialLangSetting);
   const [tab, setTab] = useState<TabKey>("quick");
@@ -916,6 +834,8 @@ function Content() {
   const [customPropEdits, setCustomPropEdits] = useState<Record<string, string>>({});
   const [partyLayoutMap, setPartyLayoutMap] = useState<PartyLayoutMap>(loadPartyLayoutMap);
   const [editLayoutMode, setEditLayoutMode] = useState(false);
+  const [editingField, setEditingField] = useState<{ kind: "base" | "var"; key: string } | null>(null);
+  const [editingAliasInput, setEditingAliasInput] = useState("");
   const [pinnedEdits, setPinnedEdits] = useState<Record<number, string>>({});
   const [pinSearch, setPinSearch] = useState("");
   const [valueSearchResults, setValueSearchResults] = useState<{ id: number; name: string; value: unknown }[] | null>(null);
@@ -1774,12 +1694,116 @@ function Content() {
                   background: editLayoutMode ? "#1a9fff" : undefined,
                   color: editLayoutMode ? "#fff" : undefined,
                 }}
-                onClick={() => setEditLayoutMode((v) => !v)}
+                onClick={() => {
+                  setEditLayoutMode((v) => {
+                    if (v) setEditingField(null);
+                    return !v;
+                  });
+                }}
               >
                 {editLayoutMode ? t.btnDoneLayout : `⚙ ${t.btnEditLayout}`}
               </DialogButton>
             </Focusable>
           </PanelSectionRow>
+
+          {/* 內嵌欄位編輯卡（不跳彈窗，避免按 B 被踢回 Decky 清單） */}
+          {editLayoutMode && editingField && (() => {
+            const targetField = currentLayout.find(
+              (f) => f.kind === editingField.kind && f.key === editingField.key && !f.hidden
+            );
+            if (!targetField) return null;
+            const isBase = targetField.kind === "base";
+            const vid = isBase ? 0 : Number(targetField.key);
+            const foundVar = isBase ? null : variablesList.find((v) => v.id === vid);
+            const defaultName = isBase
+              ? getBaseFieldDefaultLabel(targetField.key as BaseFieldKey)
+              : foundVar
+              ? `#${vid} ${foundVar.name}`
+              : `#${vid}`;
+            return (
+              <PanelSectionRow>
+                <div
+                  style={{
+                    width: "100%",
+                    padding: "8px",
+                    borderRadius: "8px",
+                    border: "1px solid #1a9fff",
+                    background: "rgba(26, 159, 255, 0.1)",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "6px",
+                  }}
+                >
+                  <div style={{ fontSize: "12px", fontWeight: 700, color: "#80d4ff" }}>
+                    {t.editFieldModalTitle}: {defaultName}
+                  </div>
+                  <TextField
+                    label={t.editFieldAliasLabel}
+                    value={editingAliasInput}
+                    onChange={(e) => setEditingAliasInput(e.target.value)}
+                    onKeyDown={(e: any) => {
+                      if (e && e.key === "Enter") {
+                        setLayoutFieldAlias(targetField.kind, targetField.key, editingAliasInput.trim());
+                        toaster.toast({ title: "RPGM Bridge", body: `${defaultName} -> ${editingAliasInput.trim() || defaultName}` });
+                      }
+                    }}
+                  />
+                  <Focusable
+                    style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px", width: "100%" }}
+                    flow-children="horizontal"
+                  >
+                    <DialogButton
+                      style={{ minWidth: 0, padding: "5px 4px", fontSize: "11px" }}
+                      onClick={() => {
+                        setLayoutFieldAlias(targetField.kind, targetField.key, editingAliasInput.trim());
+                        toaster.toast({ title: "RPGM Bridge", body: `${defaultName} -> ${editingAliasInput.trim() || defaultName}` });
+                      }}
+                    >
+                      {t.btnSaveAlias}
+                    </DialogButton>
+                    <DialogButton
+                      style={{ minWidth: 0, padding: "5px 4px", fontSize: "11px" }}
+                      onClick={() => setEditingField(null)}
+                    >
+                      {t.btnCloseEditor}
+                    </DialogButton>
+                  </Focusable>
+                  <Focusable
+                    style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px", width: "100%" }}
+                    flow-children="horizontal"
+                  >
+                    <DialogButton
+                      style={{ minWidth: 0, padding: "5px 4px", fontSize: "11px" }}
+                      onClick={() => moveLayoutField(targetField.kind, targetField.key, -1)}
+                    >
+                      {t.btnMoveUp}
+                    </DialogButton>
+                    <DialogButton
+                      style={{ minWidth: 0, padding: "5px 4px", fontSize: "11px" }}
+                      onClick={() => moveLayoutField(targetField.kind, targetField.key, 1)}
+                    >
+                      {t.btnMoveDown}
+                    </DialogButton>
+                  </Focusable>
+                  <DialogButton
+                    style={{
+                      minWidth: 0,
+                      padding: "5px 4px",
+                      fontSize: "11px",
+                      color: isBase ? "#f5c542" : "#ff7875",
+                    }}
+                    onClick={() => {
+                      if (isBase) hideBaseField(targetField.key);
+                      else removePinnedVar(vid);
+                      setEditingField(null);
+                    }}
+                  >
+                    {isBase ? t.btnHideField : t.btnDeleteField}
+                  </DialogButton>
+                </div>
+              </PanelSectionRow>
+            );
+          })()}
 
           {party.length > 0 && (
             <>
@@ -1849,30 +1873,30 @@ function Content() {
                                   padding: "0",
                                   fontSize: "11px",
                                   flexShrink: 0,
+                                  background:
+                                    editingField &&
+                                    editingField.kind === field.kind &&
+                                    editingField.key === field.key
+                                      ? "#1a9fff"
+                                      : undefined,
+                                  color:
+                                    editingField &&
+                                    editingField.kind === field.kind &&
+                                    editingField.key === field.key
+                                      ? "#fff"
+                                      : undefined,
                                 }}
                                 onClick={() => {
-                                  showModal(
-                                    <EditLayoutFieldModal
-                                      title={t.editFieldModalTitle}
-                                      aliasLabel={t.editFieldAliasLabel}
-                                      defaultName={defaultName}
-                                      initialAlias={field.alias || ""}
-                                      isBase={isBase}
-                                      okText={t.confirmOk}
-                                      cancelText={t.confirmCancel}
-                                      moveUpText={t.btnMoveUp}
-                                      moveDownText={t.btnMoveDown}
-                                      hideOrDeleteText={isBase ? t.btnHideField : t.btnDeleteField}
-                                      onSaveAlias={(newAlias) =>
-                                        setLayoutFieldAlias(field.kind, field.key, newAlias)
-                                      }
-                                      onMove={(delta) => moveLayoutField(field.kind, field.key, delta)}
-                                      onHideOrDelete={() => {
-                                        if (isBase) hideBaseField(field.key);
-                                        else removePinnedVar(vid);
-                                      }}
-                                    />
-                                  );
+                                  if (
+                                    editingField &&
+                                    editingField.kind === field.kind &&
+                                    editingField.key === field.key
+                                  ) {
+                                    setEditingField(null);
+                                  } else {
+                                    setEditingField({ kind: field.kind, key: field.key });
+                                    setEditingAliasInput(field.alias || "");
+                                  }
                                 }}
                               >
                                 ⚙
