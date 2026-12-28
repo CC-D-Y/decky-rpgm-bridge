@@ -26,6 +26,7 @@ type ItemCategory = "items" | "weapons" | "armors";
 const STORAGE_LANG_KEY = "decky_rpgm_bridge_lang";
 const STORAGE_PINNED_VARS_KEY = "decky_rpgm_bridge_pinned_vars_v1";
 const STORAGE_PARTY_LAYOUT_KEY = "decky_rpgm_bridge_party_layout_v2";
+const STORAGE_FAST_TP_KEY = "decky_rpgm_bridge_fast_tp";
 const EXPECTED_BRIDGE_VERSION = "1.3.0";
 
 type BaseFieldKey = "level" | "exp" | "hp" | "mhp" | "mp" | "mmp" | "atk" | "def" | "mat" | "mdf" | "agi" | "luk";
@@ -189,6 +190,8 @@ const I18N: Record<Lang, Record<string, string>> = {
     mapEventAtPos: "事件",
     btnExpandMap: "🔍 放大檢視地圖",
     mapModalClose: "關閉",
+    fastTeleportLabel: "快速傳送（不詢問）",
+    fastTeleportDesc: "開啟後可直接傳送，且連點地圖同一格兩下即立刻傳送",
     inBattleBadge: "戰鬥中",
     gold: "金錢",
     map: "地圖",
@@ -390,6 +393,8 @@ const I18N: Record<Lang, Record<string, string>> = {
     mapEventAtPos: "事件",
     btnExpandMap: "🔍 放大查看地图",
     mapModalClose: "关闭",
+    fastTeleportLabel: "快速传送（不询问）",
+    fastTeleportDesc: "开启后可直接传送，且连点地图同一格两下即立刻传送",
     inBattleBadge: "战斗中",
     gold: "金钱",
     map: "地图",
@@ -584,6 +589,8 @@ const I18N: Record<Lang, Record<string, string>> = {
     mapEventAtPos: "Event",
     btnExpandMap: "🔍 Expand Map View",
     mapModalClose: "Close",
+    fastTeleportLabel: "Fast Teleport (No Prompt)",
+    fastTeleportDesc: "Skip confirmation and double-tap the same map tile to teleport immediately",
     inBattleBadge: "In Battle",
     gold: "Gold",
     map: "Map",
@@ -895,6 +902,7 @@ function MapPreviewCanvas({
   targetY,
   legendLabels,
   onPick,
+  onDoublePick,
 }: {
   data: MapPreviewData;
   maxWidth: number;
@@ -905,8 +913,10 @@ function MapPreviewCanvas({
   targetY: number;
   legendLabels?: { floor: string; wall: string; door: string; event: string; player: string; target: string; eventPrefix: string };
   onPick: (x: number, y: number) => void;
+  onDoublePick?: (x: number, y: number) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const lastTapRef = useRef<{ x: number; y: number; time: number }>({ x: -1, y: -1, time: 0 });
   const tileSize = Math.max(
     3,
     Math.min(20, Math.floor(Math.min(maxWidth / Math.max(1, data.width), maxHeight / Math.max(1, data.height))))
@@ -1049,6 +1059,15 @@ function MapPreviewCanvas({
     const gx = Math.max(0, Math.min(data.width - 1, Math.floor((clickX / rect.width) * data.width)));
     const gy = Math.max(0, Math.min(data.height - 1, Math.floor((clickY / rect.height) * data.height)));
     onPick(gx, gy);
+
+    const now = Date.now();
+    const prev = lastTapRef.current;
+    if (onDoublePick && prev.x === gx && prev.y === gy && now - prev.time <= 650) {
+      lastTapRef.current = { x: -1, y: -1, time: 0 };
+      onDoublePick(gx, gy);
+    } else {
+      lastTapRef.current = { x: gx, y: gy, time: now };
+    }
   };
 
   return (
@@ -1109,6 +1128,7 @@ function ExpandedMapModal({
   playerY,
   initialX,
   initialY,
+  fastTeleport,
   onPick,
   onTeleport,
   closeModal,
@@ -1123,6 +1143,7 @@ function ExpandedMapModal({
   playerY?: number;
   initialX: number;
   initialY: number;
+  fastTeleport?: boolean;
   onPick: (x: number, y: number) => void;
   onTeleport: (x: number, y: number) => void;
   closeModal?: () => void;
@@ -1161,6 +1182,14 @@ function ExpandedMapModal({
             setSelY(y);
             onPick(x, y);
           }}
+          onDoublePick={
+            fastTeleport
+              ? (x, y) => {
+                  onTeleport(x, y);
+                  if (closeModal) closeModal();
+                }
+              : undefined
+          }
         />
       </div>
     </ConfirmModal>
@@ -1335,6 +1364,30 @@ function Content() {
   const [mapPreview, setMapPreview] = useState<MapPreviewData | null>(null);
   const [tpX, setTpXRaw] = useState(persistedTpX);
   const [tpY, setTpYRaw] = useState(persistedTpY);
+  const [fastTeleport, setFastTeleport] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(STORAGE_FAST_TP_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const handleToggleFastTeleport = (checked: boolean) => {
+    setFastTeleport(checked);
+    try {
+      localStorage.setItem(STORAGE_FAST_TP_KEY, checked ? "1" : "0");
+    } catch {
+      // ignore storage errors
+    }
+  };
+  const executeTeleport = (mapId: number, x: number, y: number, skipConfirm = false) => {
+    const doTp = () =>
+      runAction({ type: "teleport", mapId, x, y }, `Teleport -> #${mapId} (${x}, ${y})`);
+    if (skipConfirm || fastTeleport) {
+      doTp();
+    } else {
+      confirmDangerous(t.warnTeleportTitle, t.warnTeleportDesc, doTp);
+    }
+  };
   const setTpX = useCallback((v: string) => {
     persistedTpX = v;
     setTpXRaw(v);
@@ -2929,6 +2982,11 @@ function Content() {
                       setTpX(String(x));
                       setTpY(String(y));
                     }}
+                    onDoublePick={
+                      fastTeleport
+                        ? (x, y) => executeTeleport(mapPreview.id, x, y, true)
+                        : undefined
+                    }
                   />
                   <Focusable
                     style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px", width: "100%" }}
@@ -2936,14 +2994,7 @@ function Content() {
                   >
                     <DialogButton
                       style={{ minWidth: 0, padding: "6px 4px", fontSize: "12px" }}
-                      onClick={() =>
-                        confirmDangerous(t.warnTeleportTitle, t.warnTeleportDesc, () => {
-                          runAction(
-                            { type: "teleport", mapId: selectedMapId, x: Number(tpX), y: Number(tpY) },
-                            `Teleport -> #${selectedMapId} (${tpX}, ${tpY})`
-                          );
-                        })
-                      }
+                      onClick={() => executeTeleport(selectedMapId, Number(tpX), Number(tpY))}
                     >
                       {t.teleportBtn}
                     </DialogButton>
@@ -2963,6 +3014,7 @@ function Content() {
                             playerY={status.mapId === mapPreview.id ? status.y : undefined}
                             initialX={Number(tpX || 0)}
                             initialY={Number(tpY || 0)}
+                            fastTeleport={fastTeleport}
                             onPick={(x, y) => {
                               setTpX(String(x));
                               setTpY(String(y));
@@ -2970,10 +3022,7 @@ function Content() {
                             onTeleport={(x, y) => {
                               setTpX(String(x));
                               setTpY(String(y));
-                              runAction(
-                                { type: "teleport", mapId: mapPreview.id, x, y },
-                                `Teleport -> #${mapPreview.id} (${x}, ${y})`
-                              );
+                              executeTeleport(mapPreview.id, x, y, true);
                             }}
                           />
                         );
@@ -2989,6 +3038,14 @@ function Content() {
 
           {maps.length > 0 && (
             <>
+              <PanelSectionRow>
+                <ToggleField
+                  label={t.fastTeleportLabel}
+                  description={t.fastTeleportDesc}
+                  checked={fastTeleport}
+                  onChange={handleToggleFastTeleport}
+                />
+              </PanelSectionRow>
 
               <PanelSectionRow>
                 <Focusable
