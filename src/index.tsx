@@ -1047,6 +1047,7 @@ function MapPreviewCanvas({
 function ExpandedMapModal({
   title,
   hint,
+  teleportText,
   closeText,
   legendLabels,
   data,
@@ -1055,10 +1056,12 @@ function ExpandedMapModal({
   initialX,
   initialY,
   onPick,
+  onTeleport,
   closeModal,
 }: {
   title: string;
   hint: string;
+  teleportText: string;
   closeText: string;
   legendLabels: { floor: string; wall: string; door: string; event: string; player: string; target: string; eventPrefix: string };
   data: MapPreviewData;
@@ -1067,6 +1070,7 @@ function ExpandedMapModal({
   initialX: number;
   initialY: number;
   onPick: (x: number, y: number) => void;
+  onTeleport: (x: number, y: number) => void;
   closeModal?: () => void;
 }) {
   const [selX, setSelX] = useState(initialX);
@@ -1074,10 +1078,14 @@ function ExpandedMapModal({
   return (
     <ConfirmModal
       strTitle={`${title} (#${data.id} · ${data.width}x${data.height})`}
-      strOKButtonText={closeText}
-      bAlertDialog
+      strOKButtonText={teleportText}
+      strCancelButtonText={closeText}
       closeModal={closeModal}
       onOK={() => {
+        onTeleport(selX, selY);
+        if (closeModal) closeModal();
+      }}
+      onCancel={() => {
         if (closeModal) closeModal();
       }}
     >
@@ -1088,7 +1096,7 @@ function ExpandedMapModal({
         <MapPreviewCanvas
           data={data}
           maxWidth={560}
-          maxHeight={360}
+          maxHeight={340}
           playerX={playerX}
           playerY={playerY}
           targetX={selX}
@@ -2835,6 +2843,7 @@ function Content() {
                           <ExpandedMapModal
                             title={mapName}
                             hint={t.mapPreviewHint}
+                            teleportText={t.teleportBtn}
                             closeText={t.mapModalClose}
                             legendLabels={mapLegendLabels}
                             data={mapPreview}
@@ -2845,6 +2854,14 @@ function Content() {
                             onPick={(x, y) => {
                               setTpX(String(x));
                               setTpY(String(y));
+                            }}
+                            onTeleport={(x, y) => {
+                              setTpX(String(x));
+                              setTpY(String(y));
+                              runAction(
+                                { type: "teleport", mapId: mapPreview.id, x, y },
+                                `Teleport -> #${mapPreview.id} (${x}, ${y})`
+                              );
                             }}
                           />
                         );
