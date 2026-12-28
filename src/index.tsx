@@ -1119,40 +1119,88 @@ function PaginationBar({
   nextText: string;
   onChange: (nextPage: number) => void;
 }) {
+  const [jumping, setJumping] = useState(false);
+  const [jumpInput, setJumpInput] = useState("");
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
   if (totalPages <= 1) return null;
   const safePage = Math.max(0, Math.min(totalPages - 1, page));
+
+  const commitJump = () => {
+    const parsed = Math.trunc(Number(jumpInput.trim()));
+    if (Number.isFinite(parsed) && parsed >= 1) {
+      const clamped = Math.max(1, Math.min(totalPages, parsed));
+      onChange(clamped - 1);
+    }
+    setJumping(false);
+  };
+
   return (
-    <PanelSectionRow>
-      <Focusable
-        style={{
-          display: "grid",
-          gridTemplateColumns: "1fr auto 1fr",
-          gap: "6px",
-          width: "100%",
-          alignItems: "center",
-        }}
-        flow-children="horizontal"
-      >
-        <DialogButton
-          disabled={safePage <= 0}
-          style={{ minWidth: 0, padding: "5px 4px", fontSize: "11px" }}
-          onClick={() => onChange(Math.max(0, safePage - 1))}
+    <>
+      <PanelSectionRow>
+        <Focusable
+          style={{
+            display: "grid",
+            gridTemplateColumns: "1fr auto 1fr",
+            gap: "6px",
+            width: "100%",
+            alignItems: "center",
+          }}
+          flow-children="horizontal"
         >
-          {prevText}
-        </DialogButton>
-        <div style={{ fontSize: "11px", color: "#ccc", fontWeight: 600, padding: "0 4px" }}>
-          {safePage + 1} / {totalPages}
-        </div>
-        <DialogButton
-          disabled={safePage >= totalPages - 1}
-          style={{ minWidth: 0, padding: "5px 4px", fontSize: "11px" }}
-          onClick={() => onChange(Math.min(totalPages - 1, safePage + 1))}
-        >
-          {nextText}
-        </DialogButton>
-      </Focusable>
-    </PanelSectionRow>
+          <DialogButton
+            disabled={safePage <= 0}
+            style={{ minWidth: 0, padding: "5px 4px", fontSize: "11px" }}
+            onClick={() => onChange(Math.max(0, safePage - 1))}
+          >
+            {prevText}
+          </DialogButton>
+          <DialogButton
+            style={{ minWidth: "52px", padding: "5px 8px", fontSize: "11px", fontWeight: 700 }}
+            onClick={() => {
+              setJumpInput(String(safePage + 1));
+              setJumping((v) => !v);
+            }}
+          >
+            {safePage + 1} / {totalPages}
+          </DialogButton>
+          <DialogButton
+            disabled={safePage >= totalPages - 1}
+            style={{ minWidth: 0, padding: "5px 4px", fontSize: "11px" }}
+            onClick={() => onChange(Math.min(totalPages - 1, safePage + 1))}
+          >
+            {nextText}
+          </DialogButton>
+        </Focusable>
+      </PanelSectionRow>
+      {jumping && (
+        <PanelSectionRow>
+          <Focusable
+            style={{
+              display: "grid",
+              gridTemplateColumns: "1fr 56px",
+              gap: "6px",
+              width: "100%",
+              alignItems: "center",
+            }}
+            flow-children="horizontal"
+          >
+            <TextField
+              value={jumpInput}
+              onChange={(e) => setJumpInput(e.target.value)}
+              onKeyDown={(e: any) => {
+                if (e && e.key === "Enter") commitJump();
+              }}
+            />
+            <DialogButton
+              style={{ minWidth: 0, padding: "6px 4px", fontSize: "11px" }}
+              onClick={commitJump}
+            >
+              GO
+            </DialogButton>
+          </Focusable>
+        </PanelSectionRow>
+      )}
+    </>
   );
 }
 
