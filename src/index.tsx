@@ -235,6 +235,10 @@ const I18N: Record<Lang, Record<string, string>> = {
     btnDeleteField: "刪除此自訂變數",
     btnCloseEditor: "收起",
     btnSaveAlias: "儲存名稱",
+    editModeBanner: "✎ 編輯模式：下方輸入框為「自訂顯示名稱」（留空即恢復預設名稱）",
+    renamePrefix: "✎ 改名：",
+    warnPermDeleteTitle: "永久移除此自訂變數？",
+    warnPermDeleteDesc: "移除後需重新從變數清單加入，確定要永久移除嗎？",
     secAddVarToActor: "搜尋並新增變數到此角色",
     addPinnedSearch: "搜尋變數名稱、ID 或輸入數值（如 170）",
     btnAddById: "依輸入的變數 ID 加入",
@@ -409,6 +413,10 @@ const I18N: Record<Lang, Record<string, string>> = {
     btnDeleteField: "删除此自定义变量",
     btnCloseEditor: "收起",
     btnSaveAlias: "保存名称",
+    editModeBanner: "✎ 编辑模式：下方输入框为「自定义显示名称」（留空即恢复默认名称）",
+    renamePrefix: "✎ 改名：",
+    warnPermDeleteTitle: "永久移除此自定义变量？",
+    warnPermDeleteDesc: "移除后需重新从变量列表加入，确定要永久移除吗？",
     secAddVarToActor: "搜索并新增变量到此角色",
     addPinnedSearch: "搜索变量名称、ID 或输入数值（如 170）",
     btnAddById: "按输入的变量 ID 加入",
@@ -578,6 +586,10 @@ const I18N: Record<Lang, Record<string, string>> = {
     btnDeleteField: "Remove Custom Variable",
     btnCloseEditor: "Close",
     btnSaveAlias: "Save Name",
+    editModeBanner: "✎ Edit Mode: Text boxes below edit Display Names (clear to reset)",
+    renamePrefix: "✎ Name: ",
+    warnPermDeleteTitle: "Permanently remove this variable?",
+    warnPermDeleteDesc: "You will need to search and add it again if removed. Continue?",
     secAddVarToActor: "Add Variable to This Actor",
     addPinnedSearch: "Search name, ID, or current value (e.g. 170)",
     btnAddById: "Add by Variable ID",
@@ -1211,9 +1223,9 @@ function Content() {
     );
   };
 
-  const setBaseFieldHidden = (key: string, hidden: boolean) => {
+  const setFieldHidden = (kind: "base" | "var", key: string, hidden: boolean) => {
     updateCurrentLayout((prev) =>
-      prev.map((f) => (f.kind === "base" && f.key === key ? { ...f, hidden } : f))
+      prev.map((f) => (f.kind === kind && f.key === key ? { ...f, hidden } : f))
     );
   };
 
@@ -1701,6 +1713,26 @@ function Content() {
 
           {party.length > 0 && (
             <>
+              {editLayoutMode && (
+                <PanelSectionRow>
+                  <div
+                    style={{
+                      width: "100%",
+                      padding: "6px 8px",
+                      borderRadius: "6px",
+                      background: "rgba(245, 197, 66, 0.14)",
+                      border: "1px solid #f5c542",
+                      color: "#f5c542",
+                      fontSize: "11px",
+                      fontWeight: 600,
+                      lineHeight: 1.4,
+                    }}
+                  >
+                    {t.editModeBanner}
+                  </div>
+                </PanelSectionRow>
+              )}
+
               <PanelSectionRow>
                 <div
                   style={{
@@ -1741,31 +1773,81 @@ function Content() {
                           <div
                             style={{
                               fontSize: "11px",
-                              color: isHidden ? "#888" : isBase ? "#ccc" : "#80d4ff",
+                              color: isHidden
+                                ? "#888"
+                                : editLayoutMode
+                                ? "#f5c542"
+                                : isBase
+                                ? "#ccc"
+                                : "#80d4ff",
                               fontWeight: 600,
                               overflow: "hidden",
                               textOverflow: "ellipsis",
                               whiteSpace: "nowrap",
                             }}
                           >
-                            {editLayoutMode ? defaultName : displayLabel}
+                            {editLayoutMode ? `${t.renamePrefix}${defaultName}` : displayLabel}
                           </div>
 
                           {editLayoutMode ? (
                             isHidden ? (
-                              <DialogButton
-                                style={{
-                                  minWidth: 0,
-                                  padding: "4px 0",
-                                  fontSize: "13px",
-                                  fontWeight: 700,
-                                  color: "#5ce65c",
-                                  height: "32px",
-                                }}
-                                onClick={() => setBaseFieldHidden(field.key, false)}
-                              >
-                                ＋
-                              </DialogButton>
+                              isBase ? (
+                                <DialogButton
+                                  style={{
+                                    minWidth: 0,
+                                    padding: "4px 0",
+                                    fontSize: "13px",
+                                    fontWeight: 700,
+                                    color: "#5ce65c",
+                                    height: "32px",
+                                  }}
+                                  onClick={() => setFieldHidden("base", field.key, false)}
+                                >
+                                  ＋
+                                </DialogButton>
+                              ) : (
+                                <Focusable
+                                  style={{
+                                    display: "grid",
+                                    gridTemplateColumns: "1fr 1fr",
+                                    gap: "4px",
+                                    width: "100%",
+                                  }}
+                                  flow-children="horizontal"
+                                >
+                                  {/* 左邊放永久刪除（避開原本 ✕ 在最右邊的位置，防手滑連按） */}
+                                  <DialogButton
+                                    style={{
+                                      minWidth: 0,
+                                      padding: "4px 0",
+                                      fontSize: "12px",
+                                      color: "#ff7875",
+                                      height: "32px",
+                                    }}
+                                    onClick={() =>
+                                      confirmDangerous(t.warnPermDeleteTitle, t.warnPermDeleteDesc, () => {
+                                        removePinnedVar(vid);
+                                      })
+                                    }
+                                  >
+                                    🗑
+                                  </DialogButton>
+                                  {/* 右邊（原 ✕ 位置）放復原 ＋，連按只會救回來 */}
+                                  <DialogButton
+                                    style={{
+                                      minWidth: 0,
+                                      padding: "4px 0",
+                                      fontSize: "13px",
+                                      fontWeight: 700,
+                                      color: "#5ce65c",
+                                      height: "32px",
+                                    }}
+                                    onClick={() => setFieldHidden("var", field.key, false)}
+                                  >
+                                    ＋
+                                  </DialogButton>
+                                </Focusable>
+                              )
                             ) : (
                               <>
                                 <TextField
@@ -1801,10 +1883,7 @@ function Content() {
                                       height: "24px",
                                       color: isBase ? "#f5c542" : "#ff7875",
                                     }}
-                                    onClick={() => {
-                                      if (isBase) setBaseFieldHidden(field.key, true);
-                                      else removePinnedVar(vid);
-                                    }}
+                                    onClick={() => setFieldHidden(field.kind, field.key, true)}
                                   >
                                     ✕
                                   </DialogButton>
