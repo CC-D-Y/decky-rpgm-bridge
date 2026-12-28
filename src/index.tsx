@@ -2844,40 +2844,58 @@ function Content() {
                     </div>
                   </PanelSectionRow>
                   <PanelSectionRow>
-                    <ButtonItem
-                      layout="below"
-                      onClick={() => {
-                        const mapName = maps.find((m) => m.id === mapPreview.id)?.name || "";
-                        showModal(
-                          <ExpandedMapModal
-                            title={mapName}
-                            hint={t.mapPreviewHint}
-                            teleportText={t.teleportBtn}
-                            closeText={t.mapModalClose}
-                            legendLabels={mapLegendLabels}
-                            data={mapPreview}
-                            playerX={status.mapId === mapPreview.id ? status.x : undefined}
-                            playerY={status.mapId === mapPreview.id ? status.y : undefined}
-                            initialX={Number(tpX || 0)}
-                            initialY={Number(tpY || 0)}
-                            onPick={(x, y) => {
-                              setTpX(String(x));
-                              setTpY(String(y));
-                            }}
-                            onTeleport={(x, y) => {
-                              setTpX(String(x));
-                              setTpY(String(y));
-                              runAction(
-                                { type: "teleport", mapId: mapPreview.id, x, y },
-                                `Teleport -> #${mapPreview.id} (${x}, ${y})`
-                              );
-                            }}
-                          />
-                        );
-                      }}
+                    <Focusable
+                      style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px", width: "100%" }}
+                      flow-children="horizontal"
                     >
-                      {t.btnExpandMap}
-                    </ButtonItem>
+                      <DialogButton
+                        style={{ minWidth: 0, padding: "8px 4px", fontSize: "12px" }}
+                        onClick={() =>
+                          confirmDangerous(t.warnTeleportTitle, t.warnTeleportDesc, () => {
+                            runAction(
+                              { type: "teleport", mapId: selectedMapId, x: Number(tpX), y: Number(tpY) },
+                              `Teleport -> #${selectedMapId} (${tpX}, ${tpY})`
+                            );
+                          })
+                        }
+                      >
+                        {t.teleportBtn}
+                      </DialogButton>
+                      <DialogButton
+                        style={{ minWidth: 0, padding: "8px 4px", fontSize: "12px" }}
+                        onClick={() => {
+                          const mapName = maps.find((m) => m.id === mapPreview.id)?.name || "";
+                          showModal(
+                            <ExpandedMapModal
+                              title={mapName}
+                              hint={t.mapPreviewHint}
+                              teleportText={t.teleportBtn}
+                              closeText={t.mapModalClose}
+                              legendLabels={mapLegendLabels}
+                              data={mapPreview}
+                              playerX={status.mapId === mapPreview.id ? status.x : undefined}
+                              playerY={status.mapId === mapPreview.id ? status.y : undefined}
+                              initialX={Number(tpX || 0)}
+                              initialY={Number(tpY || 0)}
+                              onPick={(x, y) => {
+                                setTpX(String(x));
+                                setTpY(String(y));
+                              }}
+                              onTeleport={(x, y) => {
+                                setTpX(String(x));
+                                setTpY(String(y));
+                                runAction(
+                                  { type: "teleport", mapId: mapPreview.id, x, y },
+                                  `Teleport -> #${mapPreview.id} (${x}, ${y})`
+                                );
+                              }}
+                            />
+                          );
+                        }}
+                      >
+                        {t.btnExpandMap}
+                      </DialogButton>
+                    </Focusable>
                   </PanelSectionRow>
                 </>
               )}
@@ -2891,21 +2909,23 @@ function Content() {
                   <TextField label={t.coordY} value={tpY} onChange={(e) => setTpY(e.target.value)} />
                 </Focusable>
               </PanelSectionRow>
-              <PanelSectionRow>
-                <ButtonItem
-                  layout="below"
-                  onClick={() =>
-                    confirmDangerous(t.warnTeleportTitle, t.warnTeleportDesc, () => {
-                      runAction(
-                        { type: "teleport", mapId: selectedMapId, x: Number(tpX), y: Number(tpY) },
-                        `Teleport -> #${selectedMapId} (${tpX}, ${tpY})`
-                      );
-                    })
-                  }
-                >
-                  {t.teleportBtn}
-                </ButtonItem>
-              </PanelSectionRow>
+              {!(mapPreview && mapPreview.id === selectedMapId) && (
+                <PanelSectionRow>
+                  <ButtonItem
+                    layout="below"
+                    onClick={() =>
+                      confirmDangerous(t.warnTeleportTitle, t.warnTeleportDesc, () => {
+                        runAction(
+                          { type: "teleport", mapId: selectedMapId, x: Number(tpX), y: Number(tpY) },
+                          `Teleport -> #${selectedMapId} (${tpX}, ${tpY})`
+                        );
+                      })
+                    }
+                  >
+                    {t.teleportBtn}
+                  </ButtonItem>
+                </PanelSectionRow>
+              )}
 
               <PanelSectionRow>
                 <TextField
