@@ -24,7 +24,63 @@ type ItemCategory = "items" | "weapons" | "armors";
 
 const STORAGE_LANG_KEY = "decky_rpgm_bridge_lang";
 const STORAGE_PINNED_VARS_KEY = "decky_rpgm_bridge_pinned_vars_v1";
+const STORAGE_PARTY_LAYOUT_KEY = "decky_rpgm_bridge_party_layout_v2";
 const EXPECTED_BRIDGE_VERSION = "1.2.6";
+
+type BaseFieldKey = "level" | "exp" | "hp" | "mhp" | "mp" | "mmp" | "atk" | "def" | "mat" | "mdf" | "agi" | "luk";
+
+const DEFAULT_BASE_FIELDS: BaseFieldKey[] = [
+  "level", "exp", "hp", "mhp", "mp", "mmp", "atk", "def", "mat", "mdf", "agi", "luk",
+];
+
+interface LayoutField {
+  kind: "base" | "var";
+  key: string;
+  alias?: string;
+  hidden?: boolean;
+}
+
+type PartyLayoutMap = Record<string, Record<string, LayoutField[]>>;
+
+function createDefaultLayout(legacyVarIds: number[] = []): LayoutField[] {
+  const base: LayoutField[] = DEFAULT_BASE_FIELDS.map((k) => ({ kind: "base", key: k }));
+  const vars: LayoutField[] = legacyVarIds.map((id) => ({ kind: "var", key: String(id) }));
+  return [...base, ...vars];
+}
+
+function loadPartyLayoutMap(): PartyLayoutMap {
+  try {
+    const raw = localStorage.getItem(STORAGE_PARTY_LAYOUT_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") return parsed as PartyLayoutMap;
+    }
+    // Migrate legacy v1 pinned vars if present
+    const legacyRaw = localStorage.getItem(STORAGE_PINNED_VARS_KEY);
+    if (legacyRaw) {
+      const legacy = JSON.parse(legacyRaw) as Record<string, Record<string, number[]>>;
+      const migrated: PartyLayoutMap = {};
+      Object.keys(legacy || {}).forEach((gKey) => {
+        migrated[gKey] = {};
+        Object.keys(legacy[gKey] || {}).forEach((aKey) => {
+          migrated[gKey][aKey] = createDefaultLayout(legacy[gKey][aKey] || []);
+        });
+      });
+      return migrated;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return {};
+}
+
+function savePartyLayoutMap(map: PartyLayoutMap) {
+  try {
+    localStorage.setItem(STORAGE_PARTY_LAYOUT_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 // Lightweight Trad / Simp / Japanese Kanji equivalence table for cross-script search
 const KANJI_GROUPS = [
@@ -168,6 +224,16 @@ const I18N: Record<Lang, Record<string, string>> = {
     noPinnedVars: "尚未加入自訂數值，可在下方搜尋遊戲變數加入此角色。",
     btnSaveVal: "寫入",
     btnRemove: "刪除",
+    btnEditLayout: "編輯欄位",
+    btnDoneLayout: "完成編輯",
+    btnRestoreHidden: "還原全部隱藏的基礎欄位",
+    editFieldModalTitle: "管理角色欄位",
+    editFieldAliasLabel: "自訂顯示名稱（留空使用原名）",
+    btnMoveUp: "↑ 上移",
+    btnMoveDown: "↓ 下移",
+    btnHideField: "隱藏此基礎欄位",
+    btnDeleteField: "刪除此自訂變數",
+    secAddVarToActor: "搜尋並新增變數到此角色",
     addPinnedSearch: "搜尋變數名稱、ID 或輸入數值（如 170）",
     btnAddById: "依輸入的變數 ID 加入",
     btnSearchByValue: "依目前數值反查全部變數（含未命名）",
@@ -330,6 +396,16 @@ const I18N: Record<Lang, Record<string, string>> = {
     noPinnedVars: "尚未加入自定义数值，可在下方搜索游戏变量加入此角色。",
     btnSaveVal: "写入",
     btnRemove: "删除",
+    btnEditLayout: "编辑栏位",
+    btnDoneLayout: "完成编辑",
+    btnRestoreHidden: "还原全部隐藏的基础栏位",
+    editFieldModalTitle: "管理角色栏位",
+    editFieldAliasLabel: "自定义显示名称（留空使用原名）",
+    btnMoveUp: "↑ 上移",
+    btnMoveDown: "↓ 下移",
+    btnHideField: "隐藏此基础栏位",
+    btnDeleteField: "删除此自定义变量",
+    secAddVarToActor: "搜索并新增变量到此角色",
     addPinnedSearch: "搜索变量名称、ID 或输入数值（如 170）",
     btnAddById: "按输入的变量 ID 加入",
     btnSearchByValue: "按当前数值反查全部变量（含未命名）",
@@ -487,6 +563,16 @@ const I18N: Record<Lang, Record<string, string>> = {
     noPinnedVars: "No pinned stats yet. Search game variables below to add one to this actor.",
     btnSaveVal: "Set",
     btnRemove: "Remove",
+    btnEditLayout: "Edit Fields",
+    btnDoneLayout: "Done",
+    btnRestoreHidden: "Restore Hidden Base Fields",
+    editFieldModalTitle: "Manage Field",
+    editFieldAliasLabel: "Custom Label (leave blank for default)",
+    btnMoveUp: "↑ Move Up",
+    btnMoveDown: "↓ Move Down",
+    btnHideField: "Hide Base Field",
+    btnDeleteField: "Remove Custom Variable",
+    secAddVarToActor: "Add Variable to This Actor",
     addPinnedSearch: "Search name, ID, or current value (e.g. 170)",
     btnAddById: "Add by Variable ID",
     btnSearchByValue: "Find ALL variables with exact value",
@@ -708,6 +794,94 @@ function CustomItemQtyModal({
   );
 }
 
+function EditLayoutFieldModal({
+  title,
+  aliasLabel,
+  defaultName,
+  initialAlias,
+  isBase,
+  okText,
+  cancelText,
+  moveUpText,
+  moveDownText,
+  hideOrDeleteText,
+  onSaveAlias,
+  onMove,
+  onHideOrDelete,
+  closeModal,
+}: {
+  title: string;
+  aliasLabel: string;
+  defaultName: string;
+  initialAlias: string;
+  isBase: boolean;
+  okText: string;
+  cancelText: string;
+  moveUpText: string;
+  moveDownText: string;
+  hideOrDeleteText: string;
+  onSaveAlias: (alias: string) => void;
+  onMove: (delta: -1 | 1) => void;
+  onHideOrDelete: () => void;
+  closeModal?: () => void;
+}) {
+  const [alias, setAlias] = useState(initialAlias);
+  return (
+    <ConfirmModal
+      strTitle={`${title}: ${defaultName}`}
+      strOKButtonText={okText}
+      strCancelButtonText={cancelText}
+      closeModal={closeModal}
+      onOK={() => onSaveAlias(alias.trim())}
+    >
+      <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+        <TextField
+          label={aliasLabel}
+          value={alias}
+          onChange={(e) => setAlias(e.target.value)}
+        />
+        <Focusable
+          style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px" }}
+          flow-children="horizontal"
+        >
+          <DialogButton
+            style={{ minWidth: 0, padding: "6px 4px", fontSize: "12px" }}
+            onClick={() => {
+              onMove(-1);
+              if (closeModal) closeModal();
+            }}
+          >
+            {moveUpText}
+          </DialogButton>
+          <DialogButton
+            style={{ minWidth: 0, padding: "6px 4px", fontSize: "12px" }}
+            onClick={() => {
+              onMove(1);
+              if (closeModal) closeModal();
+            }}
+          >
+            {moveDownText}
+          </DialogButton>
+        </Focusable>
+        <DialogButton
+          style={{
+            minWidth: 0,
+            padding: "6px 4px",
+            fontSize: "12px",
+            color: isBase ? "#f5c542" : "#ff7875",
+          }}
+          onClick={() => {
+            onHideOrDelete();
+            if (closeModal) closeModal();
+          }}
+        >
+          {hideOrDeleteText}
+        </DialogButton>
+      </div>
+    </ConfirmModal>
+  );
+}
+
 function Content() {
   const [langSetting, setLangSetting] = useState<LangSetting>(getInitialLangSetting);
   const [tab, setTab] = useState<TabKey>("quick");
@@ -740,7 +914,8 @@ function Content() {
     luk: "",
   });
   const [customPropEdits, setCustomPropEdits] = useState<Record<string, string>>({});
-  const [pinnedMap, setPinnedMap] = useState<PinnedVarsMap>(loadPinnedVars);
+  const [partyLayoutMap, setPartyLayoutMap] = useState<PartyLayoutMap>(loadPartyLayoutMap);
+  const [editLayoutMode, setEditLayoutMode] = useState(false);
   const [pinnedEdits, setPinnedEdits] = useState<Record<number, string>>({});
   const [pinSearch, setPinSearch] = useState("");
   const [valueSearchResults, setValueSearchResults] = useState<{ id: number; name: string; value: unknown }[] | null>(null);
@@ -1045,34 +1220,128 @@ function Content() {
 
   const gameStorageKey = status.gameTitle || "default_rpgm_game";
   const currentActor = party.find((a) => a.id === selectedActorId);
-  const currentPinnedIds: number[] =
-    (pinnedMap[gameStorageKey] && pinnedMap[gameStorageKey][String(selectedActorId)]) || [];
+  const actorStorageKey = String(selectedActorId || 1);
+
+  const currentLayout: LayoutField[] = useMemo(() => {
+    const saved = partyLayoutMap[gameStorageKey]?.[actorStorageKey];
+    if (saved && Array.isArray(saved) && saved.length > 0) {
+      // Ensure any newly introduced base fields are present
+      const existingBase = new Set(saved.filter((f) => f.kind === "base").map((f) => f.key));
+      const missingBase: LayoutField[] = DEFAULT_BASE_FIELDS.filter((k) => !existingBase.has(k)).map((k) => ({
+        kind: "base",
+        key: k,
+      }));
+      return missingBase.length > 0 ? [...saved, ...missingBase] : saved;
+    }
+    return createDefaultLayout();
+  }, [partyLayoutMap, gameStorageKey, actorStorageKey]);
+
+  const updateCurrentLayout = (updater: (prev: LayoutField[]) => LayoutField[]) => {
+    const nextList = updater(currentLayout);
+    const nextMap: PartyLayoutMap = {
+      ...partyLayoutMap,
+      [gameStorageKey]: {
+        ...(partyLayoutMap[gameStorageKey] || {}),
+        [actorStorageKey]: nextList,
+      },
+    };
+    setPartyLayoutMap(nextMap);
+    savePartyLayoutMap(nextMap);
+  };
+
+  const currentPinnedIds: number[] = useMemo(
+    () => currentLayout.filter((f) => f.kind === "var").map((f) => Number(f.key)),
+    [currentLayout]
+  );
 
   const addPinnedVar = (id: number) => {
     if (!Number.isFinite(id) || id < 1) return;
-    const next: PinnedVarsMap = { ...pinnedMap };
-    const gameEntry = { ...(next[gameStorageKey] || {}) };
-    const actorKey = String(selectedActorId);
-    const list = [...(gameEntry[actorKey] || [])];
-    if (!list.includes(id)) {
-      list.push(id);
-      gameEntry[actorKey] = list;
-      next[gameStorageKey] = gameEntry;
-      setPinnedMap(next);
-      savePinnedVars(next);
-      toaster.toast({ title: "RPGM Bridge", body: `${t.pinnedAdded} (#${id})` });
-    }
+    if (currentPinnedIds.includes(id)) return;
+    updateCurrentLayout((prev) => [...prev, { kind: "var", key: String(id) }]);
+    toaster.toast({ title: "RPGM Bridge", body: `${t.pinnedAdded} (#${id})` });
   };
 
   const removePinnedVar = (id: number) => {
-    const next: PinnedVarsMap = { ...pinnedMap };
-    const gameEntry = { ...(next[gameStorageKey] || {}) };
-    const actorKey = String(selectedActorId);
-    gameEntry[actorKey] = (gameEntry[actorKey] || []).filter((x) => x !== id);
-    next[gameStorageKey] = gameEntry;
-    setPinnedMap(next);
-    savePinnedVars(next);
+    updateCurrentLayout((prev) => prev.filter((f) => !(f.kind === "var" && f.key === String(id))));
     toaster.toast({ title: "RPGM Bridge", body: `${t.pinnedRemoved} (#${id})` });
+  };
+
+  const moveLayoutField = (kind: "base" | "var", key: string, delta: -1 | 1) => {
+    updateCurrentLayout((prev) => {
+      const visibleIndices = prev
+        .map((item, idx) => ({ item, idx }))
+        .filter((x) => !x.item.hidden);
+      const posInVisible = visibleIndices.findIndex(
+        (x) => x.item.kind === kind && x.item.key === key
+      );
+      if (posInVisible < 0) return prev;
+      const targetVisiblePos = posInVisible + delta;
+      if (targetVisiblePos < 0 || targetVisiblePos >= visibleIndices.length) return prev;
+      const idxA = visibleIndices[posInVisible].idx;
+      const idxB = visibleIndices[targetVisiblePos].idx;
+      const next = [...prev];
+      const tmp = next[idxA];
+      next[idxA] = next[idxB];
+      next[idxB] = tmp;
+      return next;
+    });
+  };
+
+  const setLayoutFieldAlias = (kind: "base" | "var", key: string, alias: string) => {
+    updateCurrentLayout((prev) =>
+      prev.map((f) => (f.kind === kind && f.key === key ? { ...f, alias: alias || undefined } : f))
+    );
+  };
+
+  const hideBaseField = (key: string) => {
+    updateCurrentLayout((prev) =>
+      prev.map((f) => (f.kind === "base" && f.key === key ? { ...f, hidden: true } : f))
+    );
+  };
+
+  const restoreAllHiddenBaseFields = () => {
+    updateCurrentLayout((prev) =>
+      prev.map((f) => (f.kind === "base" ? { ...f, hidden: false } : f))
+    );
+  };
+
+  const getBaseFieldDefaultLabel = (key: BaseFieldKey): string => {
+    const map: Record<BaseFieldKey, string> = {
+      level: t.level,
+      exp: t.exp,
+      hp: t.hp,
+      mhp: t.mhp,
+      mp: t.mp,
+      mmp: t.mmp,
+      atk: t.atk,
+      def: t.def,
+      mat: t.mat,
+      mdf: t.mdf,
+      agi: t.agi,
+      luk: t.luk,
+    };
+    return map[key] || key;
+  };
+
+  const commitPinnedVar = async (vid: number, label: string) => {
+    const found = variablesList.find((v) => v.id === vid);
+    const originalStr = String(found?.value ?? 0);
+    const raw = (pinnedEdits[vid] ?? originalStr).trim();
+    if (raw === "") {
+      setPinnedEdits((prev) => ({ ...prev, [vid]: originalStr }));
+      return;
+    }
+    if (raw === originalStr) return;
+    const parsed = Number.isNaN(Number(raw)) ? raw : Number(raw);
+    const res = await runAction(
+      { type: "set_variable", id: vid, value: parsed },
+      `${label} -> ${raw}`
+    );
+    if (res.ok) {
+      await loadVariablesList();
+    } else {
+      setPinnedEdits((prev) => ({ ...prev, [vid]: originalStr }));
+    }
   };
 
   const filteredPinCandidates = useMemo(() => {
@@ -1469,84 +1738,180 @@ function Content() {
         </>
       )}
 
-      {/* 分頁 2：角色 */}
+      {/* 分頁 2：角色（兩欄緊湊排版 + 基礎與自訂變數整合 + 編輯模式改名/排序/隱藏） */}
       {status.inGame && tab === "party" && (
         <PanelSection title={t.secParty}>
+          {party.length > 0 && (
+            <PanelSectionRow>
+              <DropdownItem
+                label={t.selectActor}
+                rgOptions={party.map((a) => ({ data: a.id, label: `${a.name} (Lv.${a.level})` }))}
+                selectedOption={selectedActorId}
+                onChange={(opt) => selectActorById(Number(opt.data))}
+              />
+            </PanelSectionRow>
+          )}
+
           <PanelSectionRow>
-            <ButtonItem layout="below" onClick={loadParty}>
-              {t.loadParty}
-            </ButtonItem>
+            <Focusable
+              style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px", width: "100%" }}
+              flow-children="horizontal"
+            >
+              <DialogButton
+                style={{ minWidth: 0, padding: "6px 4px", fontSize: "11px" }}
+                onClick={async () => {
+                  await loadParty();
+                  await loadVariablesList();
+                }}
+              >
+                {t.loadParty}
+              </DialogButton>
+              <DialogButton
+                style={{
+                  minWidth: 0,
+                  padding: "6px 4px",
+                  fontSize: "11px",
+                  background: editLayoutMode ? "#1a9fff" : undefined,
+                  color: editLayoutMode ? "#fff" : undefined,
+                }}
+                onClick={() => setEditLayoutMode((v) => !v)}
+              >
+                {editLayoutMode ? t.btnDoneLayout : `⚙ ${t.btnEditLayout}`}
+              </DialogButton>
+            </Focusable>
           </PanelSectionRow>
 
           {party.length > 0 && (
             <>
               <PanelSectionRow>
-                <DropdownItem
-                  label={t.selectActor}
-                  rgOptions={party.map((a) => ({ data: a.id, label: `${a.name} (Lv.${a.level})` }))}
-                  selectedOption={selectedActorId}
-                  onChange={(opt) => selectActorById(Number(opt.data))}
-                />
-              </PanelSectionRow>
-              <PanelSectionRow>
-                <ButtonItem
-                  layout="below"
-                  onClick={async () => {
-                    await runAction(
-                      {
-                        type: "edit_actor",
-                        id: selectedActorId,
-                        level: Number(actorForm.level),
-                        exp: Number(actorForm.exp),
-                        hp: Number(actorForm.hp),
-                        mhp: Number(actorForm.mhp),
-                        mp: Number(actorForm.mp),
-                        mmp: Number(actorForm.mmp),
-                        atk: Number(actorForm.atk),
-                        def: Number(actorForm.def),
-                        mat: Number(actorForm.mat),
-                        mdf: Number(actorForm.mdf),
-                        agi: Number(actorForm.agi),
-                        luk: Number(actorForm.luk),
-                      },
-                      t.actorUpdated
-                    );
-                    await loadParty();
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                    gap: "6px",
+                    width: "100%",
+                    padding: "4px 0",
                   }}
                 >
-                  {t.applyActor}
-                </ButtonItem>
+                  {currentLayout
+                    .filter((f) => !f.hidden)
+                    .map((field) => {
+                      const isBase = field.kind === "base";
+                      const baseKey = field.key as BaseFieldKey;
+                      const vid = isBase ? 0 : Number(field.key);
+                      const foundVar = isBase ? null : variablesList.find((v) => v.id === vid);
+                      const defaultName = isBase
+                        ? getBaseFieldDefaultLabel(baseKey)
+                        : foundVar
+                        ? `#${vid} ${foundVar.name}`
+                        : `#${vid}`;
+                      const displayLabel = field.alias && field.alias.trim() ? field.alias.trim() : defaultName;
+                      const valueStr = isBase
+                        ? actorForm[baseKey]
+                        : pinnedEdits[vid] ?? String(foundVar?.value ?? 0);
+
+                      return (
+                        <div
+                          key={`${field.kind}-${field.key}`}
+                          style={{
+                            minWidth: 0,
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: "2px",
+                          }}
+                        >
+                          <div
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              gap: "4px",
+                              fontSize: "11px",
+                              color: isBase ? "#ccc" : "#80d4ff",
+                              fontWeight: 600,
+                            }}
+                          >
+                            <span
+                              style={{
+                                overflow: "hidden",
+                                textOverflow: "ellipsis",
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              {displayLabel}
+                            </span>
+                            {editLayoutMode && (
+                              <DialogButton
+                                style={{
+                                  minWidth: "24px",
+                                  width: "24px",
+                                  height: "20px",
+                                  padding: "0",
+                                  fontSize: "11px",
+                                  flexShrink: 0,
+                                }}
+                                onClick={() => {
+                                  showModal(
+                                    <EditLayoutFieldModal
+                                      title={t.editFieldModalTitle}
+                                      aliasLabel={t.editFieldAliasLabel}
+                                      defaultName={defaultName}
+                                      initialAlias={field.alias || ""}
+                                      isBase={isBase}
+                                      okText={t.confirmOk}
+                                      cancelText={t.confirmCancel}
+                                      moveUpText={t.btnMoveUp}
+                                      moveDownText={t.btnMoveDown}
+                                      hideOrDeleteText={isBase ? t.btnHideField : t.btnDeleteField}
+                                      onSaveAlias={(newAlias) =>
+                                        setLayoutFieldAlias(field.kind, field.key, newAlias)
+                                      }
+                                      onMove={(delta) => moveLayoutField(field.kind, field.key, delta)}
+                                      onHideOrDelete={() => {
+                                        if (isBase) hideBaseField(field.key);
+                                        else removePinnedVar(vid);
+                                      }}
+                                    />
+                                  );
+                                }}
+                              >
+                                ⚙
+                              </DialogButton>
+                            )}
+                          </div>
+                          <TextField
+                            value={valueStr}
+                            onChange={(e) => {
+                              if (isBase) {
+                                setActorForm({ ...actorForm, [baseKey]: e.target.value });
+                              } else {
+                                setPinnedEdits({ ...pinnedEdits, [vid]: e.target.value });
+                              }
+                            }}
+                            onBlur={() => {
+                              if (isBase) commitActorField(baseKey);
+                              else commitPinnedVar(vid, displayLabel);
+                            }}
+                            onKeyDown={(e: any) => {
+                              if (e && e.key === "Enter") {
+                                if (isBase) commitActorField(baseKey);
+                                else commitPinnedVar(vid, displayLabel);
+                              }
+                            }}
+                          />
+                        </div>
+                      );
+                    })}
+                </div>
               </PanelSectionRow>
-              {(
-                [
-                  ["level", t.level],
-                  ["exp", t.exp],
-                  ["hp", t.hp],
-                  ["mhp", t.mhp],
-                  ["mp", t.mp],
-                  ["mmp", t.mmp],
-                  ["atk", t.atk],
-                  ["def", t.def],
-                  ["mat", t.mat],
-                  ["mdf", t.mdf],
-                  ["agi", t.agi],
-                  ["luk", t.luk],
-                ] as [ActorFieldKey, string][]
-              ).map(([fieldKey, label]) => (
-                <PanelSectionRow key={`af-${fieldKey}`}>
-                  <TextField
-                    label={label}
-                    value={actorForm[fieldKey]}
-                    onChange={(e) => setActorForm({ ...actorForm, [fieldKey]: e.target.value })}
-                    onBlur={() => commitActorField(fieldKey)}
-                    onKeyDown={(e: any) => {
-                      if (e && e.key === "Enter") {
-                        commitActorField(fieldKey);
-                      }
-                    }}
-                  />
+
+              {editLayoutMode && currentLayout.some((f) => f.kind === "base" && f.hidden) && (
+                <PanelSectionRow>
+                  <ButtonItem layout="below" onClick={restoreAllHiddenBaseFields}>
+                    {t.btnRestoreHidden} ({currentLayout.filter((f) => f.kind === "base" && f.hidden).length})
+                  </ButtonItem>
                 </PanelSectionRow>
-              ))}
+              )}
             </>
           )}
         </PanelSection>
@@ -1555,88 +1920,45 @@ function Content() {
       {/* 分頁 2 延伸 A：角色自動偵測的額外數值屬性 */}
       {status.inGame && tab === "party" && currentActor && (currentActor.customProps || []).length > 0 && (
         <PanelSection title={t.secActorCustomProps}>
-          {(currentActor.customProps || []).map((prop) => (
-            <React.Fragment key={`${currentActor.id}-${prop.key}`}>
-              <PanelSectionRow>
-                <TextField
-                  label={prop.key}
-                  value={customPropEdits[prop.key] ?? String(prop.value)}
-                  onChange={(e) =>
-                    setCustomPropEdits({ ...customPropEdits, [prop.key]: e.target.value })
-                  }
-                />
-              </PanelSectionRow>
-              <PanelSectionRow>
-                <ButtonItem
-                  layout="below"
-                  onClick={async () => {
-                    const num = Number(customPropEdits[prop.key] ?? prop.value);
-                    await runAction(
-                      { type: "set_actor_prop", id: currentActor.id, key: prop.key, value: num },
-                      `${t.propUpdated}: ${prop.key} = ${num}`
-                    );
-                    await loadParty();
-                  }}
-                >
-                  {t.applyProp} ({prop.key})
-                </ButtonItem>
-              </PanelSectionRow>
-            </React.Fragment>
-          ))}
+          <PanelSectionRow>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                gap: "6px",
+                width: "100%",
+              }}
+            >
+              {(currentActor.customProps || []).map((prop) => (
+                <div key={`${currentActor.id}-${prop.key}`} style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: "11px", color: "#ccc", marginBottom: "2px" }}>{prop.key}</div>
+                  <TextField
+                    value={customPropEdits[prop.key] ?? String(prop.value)}
+                    onChange={(e) =>
+                      setCustomPropEdits({ ...customPropEdits, [prop.key]: e.target.value })
+                    }
+                    onBlur={async () => {
+                      const raw = (customPropEdits[prop.key] ?? String(prop.value)).trim();
+                      if (raw === "" || Number.isNaN(Number(raw))) return;
+                      const num = Number(raw);
+                      if (num === prop.value) return;
+                      await runAction(
+                        { type: "set_actor_prop", id: currentActor.id, key: prop.key, value: num },
+                        `${t.propUpdated}: ${prop.key} = ${num}`
+                      );
+                      await loadParty();
+                    }}
+                  />
+                </div>
+              ))}
+            </div>
+          </PanelSectionRow>
         </PanelSection>
       )}
 
-      {/* 分頁 2 延伸 B：角色自訂綁定數值（自由加入 / 刪除變數） */}
+      {/* 分頁 2 延伸 B：搜尋並新增變數到此角色 */}
       {status.inGame && tab === "party" && currentActor && (
-        <PanelSection title={t.secActorPinned}>
-          {currentPinnedIds.length === 0 ? (
-            <PanelSectionRow>
-              <div style={{ fontSize: "12px", color: "#aaa" }}>{t.noPinnedVars}</div>
-            </PanelSectionRow>
-          ) : (
-            currentPinnedIds.map((vid) => {
-              const found = variablesList.find((v) => v.id === vid);
-              const label = found ? `#${vid} ${found.name}` : `#${vid}`;
-              const currentVal = pinnedEdits[vid] ?? String(found?.value ?? 0);
-              return (
-                <React.Fragment key={`pin-${currentActor.id}-${vid}`}>
-                  <PanelSectionRow>
-                    <TextField
-                      label={label}
-                      value={currentVal}
-                      onChange={(e) => setPinnedEdits({ ...pinnedEdits, [vid]: e.target.value })}
-                    />
-                  </PanelSectionRow>
-                  <PanelSectionRow>
-                    <Focusable
-                      style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px", width: "100%" }}
-                      flow-children="horizontal"
-                    >
-                      <DialogButton
-                        style={{ minWidth: 0, padding: "6px 4px", fontSize: "12px" }}
-                        onClick={async () => {
-                          const parsed = Number.isNaN(Number(currentVal)) ? currentVal : Number(currentVal);
-                          const res = await runAction(
-                            { type: "set_variable", id: vid, value: parsed },
-                            `${label} -> ${currentVal}`
-                          );
-                          if (res.ok) await loadVariablesList();
-                        }}
-                      >
-                        {t.btnSaveVal}
-                      </DialogButton>
-                      <DialogButton
-                        style={{ minWidth: 0, padding: "6px 4px", fontSize: "12px" }}
-                        onClick={() => removePinnedVar(vid)}
-                      >
-                        {t.btnRemove}
-                      </DialogButton>
-                    </Focusable>
-                  </PanelSectionRow>
-                </React.Fragment>
-              );
-            })
-          )}
+        <PanelSection title={t.secAddVarToActor}>
 
           <PanelSectionRow>
             <TextField
