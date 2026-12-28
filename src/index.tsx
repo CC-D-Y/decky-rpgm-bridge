@@ -3460,29 +3460,32 @@ function Content() {
                           }
                         : undefined
                     }
-                    onGamepadDirection={(e: any) => {
-                      if (!miniPadActive) return;
-                      const btn = e?.detail?.button;
-                      const cx = Math.max(0, Math.min(mapPreview.width - 1, Number(tpX || 0)));
-                      const cy = Math.max(0, Math.min(mapPreview.height - 1, Number(tpY || 0)));
-                      if (btn === GamepadButton.DIR_UP) {
-                        e.preventDefault?.();
-                        e.stopPropagation?.();
-                        setTpY(String(Math.max(0, cy - 1)));
-                      } else if (btn === GamepadButton.DIR_DOWN) {
-                        e.preventDefault?.();
-                        e.stopPropagation?.();
-                        setTpY(String(Math.min(mapPreview.height - 1, cy + 1)));
-                      } else if (btn === GamepadButton.DIR_LEFT) {
-                        e.preventDefault?.();
-                        e.stopPropagation?.();
-                        setTpX(String(Math.max(0, cx - 1)));
-                      } else if (btn === GamepadButton.DIR_RIGHT) {
-                        e.preventDefault?.();
-                        e.stopPropagation?.();
-                        setTpX(String(Math.min(mapPreview.width - 1, cx + 1)));
-                      }
-                    }}
+                    onGamepadDirection={
+                      miniPadActive
+                        ? (e: any) => {
+                            const btn = e?.detail?.button;
+                            const cx = Math.max(0, Math.min(mapPreview.width - 1, Number(tpX || 0)));
+                            const cy = Math.max(0, Math.min(mapPreview.height - 1, Number(tpY || 0)));
+                            if (btn === GamepadButton.DIR_UP) {
+                              e.preventDefault?.();
+                              e.stopPropagation?.();
+                              setTpY(String(Math.max(0, cy - 1)));
+                            } else if (btn === GamepadButton.DIR_DOWN) {
+                              e.preventDefault?.();
+                              e.stopPropagation?.();
+                              setTpY(String(Math.min(mapPreview.height - 1, cy + 1)));
+                            } else if (btn === GamepadButton.DIR_LEFT) {
+                              e.preventDefault?.();
+                              e.stopPropagation?.();
+                              setTpX(String(Math.max(0, cx - 1)));
+                            } else if (btn === GamepadButton.DIR_RIGHT) {
+                              e.preventDefault?.();
+                              e.stopPropagation?.();
+                              setTpX(String(Math.min(mapPreview.width - 1, cx + 1)));
+                            }
+                          }
+                        : undefined
+                    }
                     style={{
                       width: "100%",
                       outline: "none",
