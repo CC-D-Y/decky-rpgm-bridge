@@ -28,7 +28,7 @@ const STORAGE_LANG_KEY = "decky_rpgm_bridge_lang";
 const STORAGE_PINNED_VARS_KEY = "decky_rpgm_bridge_pinned_vars_v1";
 const STORAGE_PARTY_LAYOUT_KEY = "decky_rpgm_bridge_party_layout_v2";
 const STORAGE_FAST_TP_KEY = "decky_rpgm_bridge_fast_tp";
-const EXPECTED_BRIDGE_VERSION = "1.3.1";
+const EXPECTED_BRIDGE_VERSION = "1.3.2";
 
 type BaseFieldKey = "level" | "exp" | "hp" | "mhp" | "mp" | "mmp" | "atk" | "def" | "mat" | "mdf" | "agi" | "luk";
 
@@ -234,6 +234,22 @@ const I18N: Record<Lang, Record<string, string>> = {
     enemyHp1: "敵人 HP 歸 1",
     openSave: "強制開啟存檔畫面",
     openSaveToast: "已開啟存檔畫面",
+    unstuckEvent: "🧰 劇情卡死脫困（中止當前事件）",
+    unstuckEventToast: "已中止當前事件並恢復移動",
+    warnUnstuckTitle: "確定要強制中止目前事件？",
+    warnUnstuckDesc: "這會強制結束地圖上正在跑的演出與對話、解除移動鎖定並恢復畫面亮度。若在正常劇情中途執行可能會跳過該段事件，建議卡死時再使用。",
+    secActorSkills: "角色技能管理",
+    btnToggleSkills: "✨ 展開技能管理（學會 / 遺忘）",
+    btnHideSkills: "收起技能管理",
+    skillFilterAll: "全部技能",
+    skillFilterLearned: "僅看已學會",
+    searchSkill: "搜尋技能名稱或 ID（支援中/日/英）",
+    btnLearnSkill: "學會",
+    btnForgetSkill: "遺忘",
+    skillTraitBadge: "裝備附帶",
+    skillLearnedToast: "已學會技能",
+    skillForgottenToast: "已遺忘技能",
+    noSkillsMatch: "找不到符合的技能",
     // Party
     secParty: "隊伍角色能力",
     loadParty: "重新讀取隊伍資料",
@@ -446,6 +462,22 @@ const I18N: Record<Lang, Record<string, string>> = {
     enemyHp1: "敌人 HP 归 1",
     openSave: "强制打开存档界面",
     openSaveToast: "已打开存档界面",
+    unstuckEvent: "🧰 剧情卡死脱困（中止当前事件）",
+    unstuckEventToast: "已中止当前事件并恢复移动",
+    warnUnstuckTitle: "确定要强制中止当前事件？",
+    warnUnstuckDesc: "这会强制结束地图上正在运行的演出与对话、解除移动锁定并恢复画面亮度。若在正常剧情中途执行可能会跳过该段事件，建议卡死时再使用。",
+    secActorSkills: "角色技能管理",
+    btnToggleSkills: "✨ 展开技能管理（学会 / 遗忘）",
+    btnHideSkills: "收起技能管理",
+    skillFilterAll: "全部技能",
+    skillFilterLearned: "仅看已学会",
+    searchSkill: "搜索技能名称或 ID（支持中/日/英）",
+    btnLearnSkill: "学会",
+    btnForgetSkill: "遗忘",
+    skillTraitBadge: "装备附带",
+    skillLearnedToast: "已学会技能",
+    skillForgottenToast: "已遗忘技能",
+    noSkillsMatch: "找不到符合的技能",
     secParty: "队伍角色能力",
     loadParty: "重新读取队伍数据",
     selectActor: "选择角色",
@@ -652,6 +684,22 @@ const I18N: Record<Lang, Record<string, string>> = {
     enemyHp1: "Set Enemies HP to 1",
     openSave: "Force Open Save Menu",
     openSaveToast: "Save menu opened",
+    unstuckEvent: "🧰 Unstuck Event (Abort Cutscene)",
+    unstuckEventToast: "Active event aborted & movement restored",
+    warnUnstuckTitle: "Force abort active map event?",
+    warnUnstuckDesc: "Clears the running map interpreter, closes stuck dialog boxes, unlocks movement, and restores screen brightness. Only use when soft-locked.",
+    secActorSkills: "Actor Skill Manager",
+    btnToggleSkills: "✨ Manage Skills (Learn / Forget)",
+    btnHideSkills: "Hide Skill Manager",
+    skillFilterAll: "All Skills",
+    skillFilterLearned: "Learned Only",
+    searchSkill: "Search skill name or ID",
+    btnLearnSkill: "Learn",
+    btnForgetSkill: "Forget",
+    skillTraitBadge: "Trait",
+    skillLearnedToast: "Learned skill",
+    skillForgottenToast: "Forgot skill",
+    noSkillsMatch: "No matching skills",
     secParty: "Party & Actor Stats",
     loadParty: "Reload Party Data",
     selectActor: "Select Actor",
@@ -857,6 +905,15 @@ interface CatalogItem {
   id: number;
   name: string;
   qty: number;
+}
+
+interface SkillEntry {
+  id: number;
+  name: string;
+  mpCost: number;
+  tpCost: number;
+  learned: boolean;
+  addedByTrait?: boolean;
 }
 
 interface MapEntry {
@@ -1881,6 +1938,10 @@ let persistedMapSearch: string = "";
 let persistedMapPage: number = 0;
 let persistedVarSearch: string = "";
 let persistedVarPage: number = 0;
+let persistedSkillsOpen: boolean = false;
+let persistedSkillSearch: string = "";
+let persistedSkillFilter: "all" | "learned" = "all";
+let persistedSkillPage: number = 0;
 
 function Content() {
   const [langSetting, setLangSetting] = useState<LangSetting>(getInitialLangSetting);
@@ -1930,6 +1991,27 @@ function Content() {
     setPinSearchRaw(v);
   }, []);
   const [valueSearchResults, setValueSearchResults] = useState<{ id: number; name: string; value: unknown }[] | null>(null);
+  const [skillsOpen, setSkillsOpenRaw] = useState<boolean>(persistedSkillsOpen);
+  const setSkillsOpen = useCallback((v: boolean) => {
+    persistedSkillsOpen = v;
+    setSkillsOpenRaw(v);
+  }, []);
+  const [actorSkills, setActorSkills] = useState<SkillEntry[]>([]);
+  const [skillSearch, setSkillSearchRaw] = useState(persistedSkillSearch);
+  const setSkillSearch = useCallback((v: string) => {
+    persistedSkillSearch = v;
+    setSkillSearchRaw(v);
+  }, []);
+  const [skillFilter, setSkillFilterRaw] = useState<"all" | "learned">(persistedSkillFilter);
+  const setSkillFilter = useCallback((v: "all" | "learned") => {
+    persistedSkillFilter = v;
+    setSkillFilterRaw(v);
+  }, []);
+  const [skillPage, setSkillPageRaw] = useState(persistedSkillPage);
+  const setSkillPage = useCallback((v: number) => {
+    persistedSkillPage = v;
+    setSkillPageRaw(v);
+  }, []);
 
   // Items tab state
   const [itemCategory, setItemCategoryRaw] = useState<ItemCategory>(persistedItemCategory);
@@ -2124,6 +2206,14 @@ function Content() {
     }
   }, []);
 
+  const loadActorSkills = useCallback(async (actorId: number) => {
+    if (!actorId) return;
+    const res = await bridgeGet(`/skills?actorId=${actorId}`);
+    if (res.ok && Array.isArray(res.skills)) {
+      setActorSkills(res.skills as SkillEntry[]);
+    }
+  }, []);
+
   const loadMapPreview = useCallback(
     async (mid: number) => {
       const res = await bridgeGet(`/mapdata?id=${mid}`);
@@ -2302,6 +2392,13 @@ function Content() {
       if (variablesList.length === 0) loadVariablesList();
     }
   }, [tab, status.inGame, status.mapId, itemCategory, loadParty, loadCatalog, loadMaps, loadVariablesList, loadMapPreview, maps.length, variablesList.length, selectedMapId, setSelectedMapId]);
+
+  // Auto-load actor skills when skill manager is expanded
+  useEffect(() => {
+    if (status.inGame && tab === "party" && skillsOpen && selectedActorId > 0) {
+      loadActorSkills(selectedActorId);
+    }
+  }, [status.inGame, tab, skillsOpen, selectedActorId, loadActorSkills]);
 
   // Auto-follow when the player actually changes map in-game
   useEffect(() => {
@@ -2603,6 +2700,15 @@ function Content() {
       ? maps.filter((m) => normalizeSearchText(m.name).includes(kw) || String(m.id) === mapSearch.trim())
       : maps;
   }, [maps, mapSearch]);
+
+  const filteredSkills = useMemo(() => {
+    const kw = normalizeSearchText(skillSearch.trim());
+    return actorSkills.filter((sk) => {
+      if (skillFilter === "learned" && !sk.learned && !sk.addedByTrait) return false;
+      if (!kw) return true;
+      return normalizeSearchText(sk.name).includes(kw) || String(sk.id) === skillSearch.trim();
+    });
+  }, [actorSkills, skillFilter, skillSearch]);
 
   const mapLegendLabels = useMemo(
     () => ({
@@ -2990,6 +3096,19 @@ function Content() {
                 }
               >
                 {t.openSave}
+              </ButtonItem>
+            </PanelSectionRow>
+
+            <PanelSectionRow>
+              <ButtonItem
+                layout="below"
+                onClick={() =>
+                  confirmDangerous(t.warnUnstuckTitle, t.warnUnstuckDesc, () => {
+                    runAction({ type: "unstuck_event" }, t.unstuckEventToast);
+                  })
+                }
+              >
+                {t.unstuckEvent}
               </ButtonItem>
             </PanelSectionRow>
           </PanelSection>
@@ -3438,6 +3557,163 @@ function Content() {
                 </ButtonItem>
               </PanelSectionRow>
             ))}
+        </PanelSection>
+      )}
+
+      {/* 分頁 2 延伸：角色技能管理（預設收合） */}
+      {status.inGame && tab === "party" && currentActor && (
+        <PanelSection title={t.secActorSkills}>
+          <PanelSectionRow>
+            <ButtonItem
+              layout="below"
+              onClick={() => {
+                const next = !skillsOpen;
+                setSkillsOpen(next);
+                if (next) loadActorSkills(currentActor.id);
+              }}
+            >
+              {skillsOpen ? t.btnHideSkills : t.btnToggleSkills}
+            </ButtonItem>
+          </PanelSectionRow>
+
+          {skillsOpen && (
+            <>
+              <PanelSectionRow>
+                <Focusable
+                  style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px", width: "100%" }}
+                  flow-children="horizontal"
+                >
+                  <DialogButton
+                    style={{
+                      minWidth: 0,
+                      padding: "5px 4px",
+                      fontSize: "11px",
+                      background: skillFilter === "all" ? "#1a9fff" : undefined,
+                      color: skillFilter === "all" ? "#fff" : undefined,
+                    }}
+                    onClick={() => {
+                      setSkillFilter("all");
+                      setSkillPage(0);
+                    }}
+                  >
+                    {t.skillFilterAll} ({actorSkills.length})
+                  </DialogButton>
+                  <DialogButton
+                    style={{
+                      minWidth: 0,
+                      padding: "5px 4px",
+                      fontSize: "11px",
+                      background: skillFilter === "learned" ? "#1a9fff" : undefined,
+                      color: skillFilter === "learned" ? "#fff" : undefined,
+                    }}
+                    onClick={() => {
+                      setSkillFilter("learned");
+                      setSkillPage(0);
+                    }}
+                  >
+                    {t.skillFilterLearned} ({actorSkills.filter((s) => s.learned || s.addedByTrait).length})
+                  </DialogButton>
+                </Focusable>
+              </PanelSectionRow>
+
+              <PanelSectionRow>
+                <TextField
+                  label={t.searchSkill}
+                  value={skillSearch}
+                  onChange={(e) => {
+                    setSkillSearch(e.target.value);
+                    setSkillPage(0);
+                  }}
+                />
+              </PanelSectionRow>
+
+              {skillSearch !== "" && (
+                <PanelSectionRow>
+                  <ButtonItem
+                    layout="below"
+                    onClick={() => {
+                      setSkillSearch("");
+                      setSkillPage(0);
+                    }}
+                  >
+                    {t.btnClear}
+                  </ButtonItem>
+                </PanelSectionRow>
+              )}
+
+              {filteredSkills.length === 0 ? (
+                <PanelSectionRow>
+                  <div style={{ fontSize: "12px", color: "#aaa" }}>{t.noSkillsMatch}</div>
+                </PanelSectionRow>
+              ) : (
+                <>
+                  <PaginationBar
+                    page={skillPage}
+                    totalItems={filteredSkills.length}
+                    pageSize={15}
+                    prevText={t.btnPrevPage}
+                    nextText={t.btnNextPage}
+                    onChange={setSkillPage}
+                  />
+                  {filteredSkills.slice(skillPage * 15, (skillPage + 1) * 15).map((sk) => (
+                    <PanelSectionRow key={`sk-${sk.id}`}>
+                      <div
+                        style={{
+                          width: "100%",
+                          display: "grid",
+                          gridTemplateColumns: "1fr 64px",
+                          gap: "6px",
+                          alignItems: "center",
+                        }}
+                      >
+                        <div style={{ minWidth: 0 }}>
+                          <div
+                            style={{
+                              fontSize: "12px",
+                              fontWeight: 600,
+                              color: sk.learned ? "#5ce65c" : sk.addedByTrait ? "#80d4ff" : "#eee",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            #{sk.id} {sk.name}
+                          </div>
+                          <div style={{ fontSize: "10px", color: "#94a3b8" }}>
+                            {sk.mpCost > 0 ? `MP ${sk.mpCost} ` : ""}
+                            {sk.tpCost > 0 ? `TP ${sk.tpCost} ` : ""}
+                            {sk.addedByTrait ? `[${t.skillTraitBadge}]` : ""}
+                          </div>
+                        </div>
+                        <DialogButton
+                          style={{
+                            minWidth: 0,
+                            padding: "5px 4px",
+                            fontSize: "11px",
+                            background: sk.learned ? undefined : "#1a9fff",
+                            color: sk.learned ? undefined : "#fff",
+                          }}
+                          onClick={async () => {
+                            const res = await runAction(
+                              {
+                                type: sk.learned ? "forget_skill" : "learn_skill",
+                                actorId: currentActor.id,
+                                skillId: sk.id,
+                              },
+                              `${sk.learned ? t.skillForgottenToast : t.skillLearnedToast}: ${sk.name}`
+                            );
+                            if (res.ok) await loadActorSkills(currentActor.id);
+                          }}
+                        >
+                          {sk.learned ? t.btnForgetSkill : t.btnLearnSkill}
+                        </DialogButton>
+                      </div>
+                    </PanelSectionRow>
+                  ))}
+                </>
+              )}
+            </>
+          )}
         </PanelSection>
       )}
 

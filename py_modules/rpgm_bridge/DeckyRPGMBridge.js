@@ -19,7 +19,7 @@
 
     const PORT = 45910;
     const HOST = "127.0.0.1";
-    const BRIDGE_VERSION = "1.3.1";
+    const BRIDGE_VERSION = "1.3.2";
 
     const state = {
         godMode: false,
@@ -752,9 +752,103 @@
                 return { ok: true, id, value: $gameVariables.value(id) };
             }
 
+            case "unstuck_event": {
+                if (typeof $gameMap !== "undefined" && $gameMap) {
+                    if ($gameMap._interpreter && typeof $gameMap._interpreter.clear === "function") {
+                        $gameMap._interpreter.clear();
+                    }
+                    if (typeof $gameMap.events === "function") {
+                        const evs = $gameMap.events();
+                        for (let i = 0; i < evs.length; i++) {
+                            if (evs[i] && typeof evs[i].unlock === "function") {
+                                evs[i].unlock();
+                            }
+                        }
+                    }
+                }
+                if (typeof $gameMessage !== "undefined" && $gameMessage && typeof $gameMessage.clear === "function") {
+                    $gameMessage.clear();
+                }
+                if (typeof $gamePlayer !== "undefined" && $gamePlayer) {
+                    $gamePlayer._moveRouteForcing = false;
+                    $gamePlayer._waitCount = 0;
+                    if (typeof $gamePlayer.setMoveSpeed === "function" && state.lockedMoveSpeed !== null) {
+                        $gamePlayer.setMoveSpeed(state.lockedMoveSpeed);
+                    }
+                }
+                if (typeof $gameScreen !== "undefined" && $gameScreen) {
+                    if (typeof $gameScreen._brightness === "number" && $gameScreen._brightness < 255) {
+                        if (typeof $gameScreen.startFadeIn === "function") {
+                            $gameScreen.startFadeIn(1);
+                        }
+                        $gameScreen._brightness = 255;
+                    }
+                }
+                return { ok: true };
+            }
+
+            case "learn_skill": {
+                const actorId = Math.trunc(Number(payload.actorId || 0));
+                const skillId = Math.trunc(Number(payload.skillId || 0));
+                const actor = typeof $gameActors !== "undefined" ? $gameActors.actor(actorId) : null;
+                if (!actor || skillId < 1) return { ok: false, error: "Invalid actor or skill" };
+                if (typeof actor.learnSkill === "function") {
+                    actor.learnSkill(skillId);
+                }
+                if (typeof actor.refresh === "function") actor.refresh();
+                return {
+                    ok: true,
+                    actorId,
+                    skillId,
+                    learned: typeof actor.isLearnedSkill === "function" ? Boolean(actor.isLearnedSkill(skillId)) : true,
+                };
+            }
+
+            case "forget_skill": {
+                const actorId = Math.trunc(Number(payload.actorId || 0));
+                const skillId = Math.trunc(Number(payload.skillId || 0));
+                const actor = typeof $gameActors !== "undefined" ? $gameActors.actor(actorId) : null;
+                if (!actor || skillId < 1) return { ok: false, error: "Invalid actor or skill" };
+                if (typeof actor.forgetSkill === "function") {
+                    actor.forgetSkill(skillId);
+                }
+                if (typeof actor.refresh === "function") actor.refresh();
+                return {
+                    ok: true,
+                    actorId,
+                    skillId,
+                    learned: typeof actor.isLearnedSkill === "function" ? Boolean(actor.isLearnedSkill(skillId)) : false,
+                };
+            }
+
             default:
                 return { ok: false, error: `Unknown action: ${type}` };
         }
+    }
+
+    function getSkills(actorId) {
+        if (!isGameReady()) return { ok: false, error: "Game save is not loaded yet." };
+        const id = Math.trunc(Number(actorId || 1));
+        const actor = typeof $gameActors !== "undefined" ? $gameActors.actor(id) : null;
+        if (!actor) return { ok: false, error: "Actor not found" };
+        const skills = [];
+        if (typeof $dataSkills !== "undefined" && Array.isArray($dataSkills)) {
+            for (let i = 1; i < $dataSkills.length; i++) {
+                const sk = $dataSkills[i];
+                if (!sk || !sk.name || !String(sk.name).trim()) continue;
+                const learned = typeof actor.isLearnedSkill === "function" ? Boolean(actor.isLearnedSkill(sk.id)) : false;
+                const has = typeof actor.hasSkill === "function" ? Boolean(actor.hasSkill(sk.id)) : learned;
+                skills.push({
+                    id: sk.id,
+                    name: String(sk.name).trim(),
+                    mpCost: Number(sk.mpCost || 0),
+                    tpCost: Number(sk.tpCost || 0),
+                    learned,
+                    addedByTrait: !learned && has,
+                });
+            }
+        }
+        return { ok: true, actorId: id, skills };
     }
 
     function sendJson(res, statusCode, data) {
@@ -796,6 +890,10 @@
                     if (pathname === "/catalog") {
                         const cat = query.type ? String(query.type) : "items";
                         return sendJson(res, 200, getCatalog(cat));
+                    }
+                    if (pathname === "/skills") {
+                        const aid = query.actorId !== undefined ? Number(query.actorId) : 1;
+                        return sendJson(res, 200, getSkills(aid));
                     }
                 } catch (err) {
                     return sendJson(res, 500, { ok: false, error: String(err) });
