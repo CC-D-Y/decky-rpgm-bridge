@@ -28,7 +28,7 @@ const STORAGE_LANG_KEY = "decky_rpgm_bridge_lang";
 const STORAGE_PINNED_VARS_KEY = "decky_rpgm_bridge_pinned_vars_v1";
 const STORAGE_PARTY_LAYOUT_KEY = "decky_rpgm_bridge_party_layout_v2";
 const STORAGE_FAST_TP_KEY = "decky_rpgm_bridge_fast_tp";
-const EXPECTED_BRIDGE_VERSION = "1.3.0";
+const EXPECTED_BRIDGE_VERSION = "1.3.1";
 
 type BaseFieldKey = "level" | "exp" | "hp" | "mhp" | "mp" | "mmp" | "atk" | "def" | "mat" | "mdf" | "agi" | "luk";
 
@@ -186,6 +186,10 @@ const I18N: Record<Lang, Record<string, string>> = {
     mapLegendWall: "牆/障礙",
     mapLegendDoor: "門/傳送",
     mapLegendEvent: "事件",
+    mapLegendReward: "寶箱/隱藏",
+    mapLegendClaimed: "已領",
+    mapHiddenBadge: "隱藏",
+    mapClaimedBadge: "已領取",
     mapLegendPlayer: "目前",
     mapLegendTarget: "目標",
     mapEventAtPos: "事件",
@@ -395,6 +399,10 @@ const I18N: Record<Lang, Record<string, string>> = {
     mapLegendWall: "墙/障碍",
     mapLegendDoor: "门/传送",
     mapLegendEvent: "事件",
+    mapLegendReward: "宝箱/隐藏",
+    mapLegendClaimed: "已领",
+    mapHiddenBadge: "隐藏",
+    mapClaimedBadge: "已领取",
     mapLegendPlayer: "当前",
     mapLegendTarget: "目标",
     mapEventAtPos: "事件",
@@ -597,6 +605,10 @@ const I18N: Record<Lang, Record<string, string>> = {
     mapLegendWall: "Wall",
     mapLegendDoor: "Door/Exit",
     mapLegendEvent: "Event",
+    mapLegendReward: "Loot/Hidden",
+    mapLegendClaimed: "Claimed",
+    mapHiddenBadge: "Hidden",
+    mapClaimedBadge: "Claimed",
     mapLegendPlayer: "You",
     mapLegendTarget: "Target",
     mapEventAtPos: "Event",
@@ -858,7 +870,17 @@ interface MapPreviewData {
   height: number;
   tilesFormat?: string;
   tiles: string;
-  events: { id: number; name: string; x: number; y: number; isTransfer?: boolean }[];
+  events: {
+    id: number;
+    name: string;
+    x: number;
+    y: number;
+    isTransfer?: boolean;
+    hasReward?: boolean;
+    isHidden?: boolean;
+    isClaimed?: boolean;
+    rewards?: string[];
+  }[];
 }
 
 const scanRunningGames = callable<[], { ok: boolean; games: GameEntry[] }>("scan_running_games");
@@ -938,7 +960,19 @@ function MapPreviewCanvas({
   playerY?: number;
   targetX: number;
   targetY: number;
-  legendLabels?: { floor: string; wall: string; door: string; event: string; player: string; target: string; eventPrefix: string };
+  legendLabels?: {
+    floor: string;
+    wall: string;
+    door: string;
+    event: string;
+    reward: string;
+    claimed: string;
+    hiddenBadge: string;
+    claimedBadge: string;
+    player: string;
+    target: string;
+    eventPrefix: string;
+  };
   onPick: (x: number, y: number) => void;
   onDoublePick?: (x: number, y: number) => void;
 }) {
@@ -1126,12 +1160,29 @@ function MapPreviewCanvas({
       ctx.stroke();
     }
 
-    // Draw events: blue for transfer/doors, yellow for NPCs/chests
-    data.events.forEach((ev) => {
+    // Draw events in priority order: claimed loot (dimmed) -> normal -> doors -> unclaimed loot/hidden (bright purple)
+    const drawEv = (ev: MapPreviewData["events"][number], color: string, isHiddenUnclaimed = false) => {
       const pad = tileSize >= 6 ? 1 : 0;
       const sz = Math.max(2, tileSize - pad * 2);
-      ctx.fillStyle = ev.isTransfer ? "#38bdf8" : "#facc15";
+      ctx.fillStyle = color;
       ctx.fillRect(ev.x * tileSize + pad, ev.y * tileSize + pad, sz, sz);
+      if (isHiddenUnclaimed && tileSize >= 6) {
+        ctx.strokeStyle = "#f5d0fe";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(ev.x * tileSize + pad + 0.5, ev.y * tileSize + pad + 0.5, Math.max(1, sz - 1), Math.max(1, sz - 1));
+      }
+    };
+    data.events.forEach((ev) => {
+      if (ev.hasReward && ev.isClaimed) drawEv(ev, "#5b4675");
+    });
+    data.events.forEach((ev) => {
+      if (!ev.hasReward && !ev.isTransfer) drawEv(ev, "#facc15");
+    });
+    data.events.forEach((ev) => {
+      if (!ev.hasReward && ev.isTransfer) drawEv(ev, "#38bdf8");
+    });
+    data.events.forEach((ev) => {
+      if (ev.hasReward && !ev.isClaimed) drawEv(ev, "#c084fc", Boolean(ev.isHidden));
     });
 
     // Current player position (bright green circle with white border)
@@ -1302,8 +1353,30 @@ function MapPreviewCanvas({
         </div>
       )}
       {eventAtTarget && (
-        <div style={{ fontSize: "11px", color: eventAtTarget.isTransfer ? "#38bdf8" : "#facc15", fontWeight: 600 }}>
-          {legendLabels?.eventPrefix || "Event"} #{eventAtTarget.id}: {eventAtTarget.name || "(Unnamed)"} ({targetX}, {targetY})
+        <div
+          style={{
+            fontSize: "11px",
+            color: eventAtTarget.hasReward
+              ? eventAtTarget.isClaimed
+                ? "#9f8bb8"
+                : "#d8b4fe"
+              : eventAtTarget.isTransfer
+              ? "#38bdf8"
+              : "#facc15",
+            fontWeight: 600,
+            textAlign: "center",
+          }}
+        >
+          {eventAtTarget.hasReward ? "🎁 " : ""}
+          {eventAtTarget.isHidden ? `[${legendLabels?.hiddenBadge || "Hidden"}] ` : ""}
+          {legendLabels?.eventPrefix || "Event"} #{eventAtTarget.id}: {eventAtTarget.name || "(Unnamed)"}
+          {eventAtTarget.hasReward && eventAtTarget.rewards && eventAtTarget.rewards.length > 0
+            ? ` → ${eventAtTarget.rewards.join(", ")}`
+            : ""}
+          {eventAtTarget.hasReward && eventAtTarget.isClaimed
+            ? ` (${legendLabels?.claimedBadge || "Claimed"})`
+            : ""}{" "}
+          ({targetX}, {targetY})
         </div>
       )}
       {legendLabels && (
@@ -1312,7 +1385,7 @@ function MapPreviewCanvas({
             display: "flex",
             flexWrap: "wrap",
             justifyContent: "center",
-            gap: "8px",
+            gap: "6px",
             fontSize: "10px",
             color: "#cbd5e1",
           }}
@@ -1321,6 +1394,8 @@ function MapPreviewCanvas({
           <span><span style={{ color: "#1e293b", textShadow: "0 0 1px #94a3b8" }}>■</span> {legendLabels.wall}</span>
           <span><span style={{ color: "#38bdf8" }}>■</span> {legendLabels.door}</span>
           <span><span style={{ color: "#facc15" }}>■</span> {legendLabels.event}</span>
+          <span><span style={{ color: "#c084fc" }}>■</span> {legendLabels.reward}</span>
+          <span><span style={{ color: "#5b4675" }}>■</span> {legendLabels.claimed}</span>
           <span><span style={{ color: "#4ade80" }}>●</span> {legendLabels.player}</span>
           <span><span style={{ color: "#f87171" }}>□</span> {legendLabels.target}</span>
         </div>
@@ -1357,7 +1432,19 @@ function ExpandedMapModal({
   fitText: string;
   centerPlayerText: string;
   centerTargetText: string;
-  legendLabels: { floor: string; wall: string; door: string; event: string; player: string; target: string; eventPrefix: string };
+  legendLabels: {
+    floor: string;
+    wall: string;
+    door: string;
+    event: string;
+    reward: string;
+    claimed: string;
+    hiddenBadge: string;
+    claimedBadge: string;
+    player: string;
+    target: string;
+    eventPrefix: string;
+  };
   data: MapPreviewData;
   playerX?: number;
   playerY?: number;
@@ -2523,6 +2610,10 @@ function Content() {
       wall: t.mapLegendWall,
       door: t.mapLegendDoor,
       event: t.mapLegendEvent,
+      reward: t.mapLegendReward,
+      claimed: t.mapLegendClaimed,
+      hiddenBadge: t.mapHiddenBadge,
+      claimedBadge: t.mapClaimedBadge,
       player: t.mapLegendPlayer,
       target: t.mapLegendTarget,
       eventPrefix: t.mapEventAtPos,

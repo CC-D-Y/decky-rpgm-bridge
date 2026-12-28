@@ -19,7 +19,7 @@
 
     const PORT = 45910;
     const HOST = "127.0.0.1";
-    const BRIDGE_VERSION = "1.3.0";
+    const BRIDGE_VERSION = "1.3.1";
 
     const state = {
         godMode: false,
@@ -335,16 +335,59 @@
                 tiles[i] = HEX[mask];
             }
 
+            function extractPageRewards(page) {
+                const found = [];
+                if (!page || !Array.isArray(page.list)) return found;
+                for (let c = 0; c < page.list.length; c++) {
+                    const cmd = page.list[c];
+                    if (!cmd || !Array.isArray(cmd.parameters)) continue;
+                    const p = cmd.parameters;
+                    if (cmd.code === 125 && Number(p[0]) === 0) {
+                        const val = Number(p[1]) === 0 ? Number(p[2] || 0) : null;
+                        found.push(val !== null ? val + "G" : "Gold");
+                    } else if (cmd.code === 126 && Number(p[1]) === 0) {
+                        const itemId = Number(p[0] || 0);
+                        const db = typeof $dataItems !== "undefined" && Array.isArray($dataItems) ? $dataItems[itemId] : null;
+                        const nm = db && db.name ? String(db.name).trim() : "Item#" + itemId;
+                        const qty = Number(p[2]) === 0 ? Number(p[3] || 1) : null;
+                        found.push(qty !== null && qty > 1 ? nm + " x" + qty : nm);
+                    } else if (cmd.code === 127 && Number(p[1]) === 0) {
+                        const wpId = Number(p[0] || 0);
+                        const db = typeof $dataWeapons !== "undefined" && Array.isArray($dataWeapons) ? $dataWeapons[wpId] : null;
+                        const nm = db && db.name ? String(db.name).trim() : "Weapon#" + wpId;
+                        const qty = Number(p[2]) === 0 ? Number(p[3] || 1) : null;
+                        found.push(qty !== null && qty > 1 ? nm + " x" + qty : nm);
+                    } else if (cmd.code === 128 && Number(p[1]) === 0) {
+                        const arId = Number(p[0] || 0);
+                        const db = typeof $dataArmors !== "undefined" && Array.isArray($dataArmors) ? $dataArmors[arId] : null;
+                        const nm = db && db.name ? String(db.name).trim() : "Armor#" + arId;
+                        const qty = Number(p[2]) === 0 ? Number(p[3] || 1) : null;
+                        found.push(qty !== null && qty > 1 ? nm + " x" + qty : nm);
+                    }
+                }
+                return found;
+            }
+
+            const isCurrentMap =
+                typeof $gameMap !== "undefined" &&
+                $gameMap &&
+                typeof $gameMap.mapId === "function" &&
+                $gameMap.mapId() === id;
+
             const events = [];
             if (Array.isArray(mapJson.events)) {
                 for (let i = 1; i < mapJson.events.length; i++) {
                     const ev = mapJson.events[i];
                     if (!ev) continue;
                     let isTransfer = false;
+                    let isHidden = false;
+                    const rewardSet = {};
+                    const rewards = [];
                     if (Array.isArray(ev.pages)) {
-                        for (let p = 0; p < ev.pages.length && !isTransfer; p++) {
+                        for (let p = 0; p < ev.pages.length; p++) {
                             const page = ev.pages[p];
-                            if (page && Array.isArray(page.list)) {
+                            if (!page) continue;
+                            if (Array.isArray(page.list)) {
                                 for (let c = 0; c < page.list.length; c++) {
                                     if (page.list[c] && page.list[c].code === 201) {
                                         isTransfer = true;
@@ -352,14 +395,82 @@
                                     }
                                 }
                             }
+                            const pageRewards = extractPageRewards(page);
+                            if (pageRewards.length > 0) {
+                                const img = page.image;
+                                const noGraphic = !img || (!img.characterName && !img.tileId);
+                                if (noGraphic) {
+                                    isHidden = true;
+                                }
+                                for (let r = 0; r < pageRewards.length; r++) {
+                                    const label = pageRewards[r];
+                                    if (!rewardSet[label] && rewards.length < 4) {
+                                        rewardSet[label] = true;
+                                        rewards.push(label);
+                                    }
+                                }
+                            }
                         }
                     }
+
+                    const hasReward = rewards.length > 0;
+                    let isClaimed = false;
+                    let evX = Number(ev.x || 0);
+                    let evY = Number(ev.y || 0);
+
+                    if (isCurrentMap && typeof $gameMap.event === "function") {
+                        const liveEv = $gameMap.event(ev.id);
+                        if (liveEv) {
+                            if (typeof liveEv.x === "number") evX = liveEv.x;
+                            if (typeof liveEv.y === "number") evY = liveEv.y;
+                            if (hasReward && typeof liveEv.page === "function") {
+                                const activePage = liveEv.page();
+                                if (!activePage || extractPageRewards(activePage).length === 0) {
+                                    isClaimed = true;
+                                }
+                            }
+                        } else if (hasReward) {
+                            isClaimed = true;
+                        }
+                    } else if (
+                        hasReward &&
+                        typeof $gameSelfSwitches !== "undefined" &&
+                        $gameSelfSwitches &&
+                        typeof $gameSelfSwitches.value === "function" &&
+                        Array.isArray(ev.pages) &&
+                        ev.pages.length > 1
+                    ) {
+                        for (let p = ev.pages.length - 1; p >= 0; p--) {
+                            const page = ev.pages[p];
+                            const cond = page && page.conditions;
+                            if (
+                                cond &&
+                                cond.selfSwitchValid &&
+                                !cond.switch1Valid &&
+                                !cond.switch2Valid &&
+                                !cond.variableValid &&
+                                !cond.itemValid &&
+                                !cond.actorValid &&
+                                $gameSelfSwitches.value([id, ev.id, cond.selfSwitchCh])
+                            ) {
+                                if (extractPageRewards(page).length === 0) {
+                                    isClaimed = true;
+                                }
+                                break;
+                            }
+                        }
+                    }
+
                     events.push({
                         id: ev.id,
                         name: ev.name ? String(ev.name).trim() : "",
-                        x: Number(ev.x || 0),
-                        y: Number(ev.y || 0),
+                        x: evX,
+                        y: evY,
                         isTransfer,
+                        hasReward,
+                        isHidden,
+                        isClaimed,
+                        rewards,
                     });
                 }
             }
