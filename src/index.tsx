@@ -1630,6 +1630,14 @@ let persistedTab: TabKey = "quick";
 let persistedMapId: number = 0;
 let persistedTpX: string = "1";
 let persistedTpY: string = "1";
+let persistedPinSearch: string = "";
+let persistedItemCategory: ItemCategory = "items";
+let persistedItemSearch: string = "";
+let persistedItemPage: number = 0;
+let persistedMapSearch: string = "";
+let persistedMapPage: number = 0;
+let persistedVarSearch: string = "";
+let persistedVarPage: number = 0;
 
 function Content() {
   const [langSetting, setLangSetting] = useState<LangSetting>(getInitialLangSetting);
@@ -1673,19 +1681,43 @@ function Content() {
   const [partyLayoutMap, setPartyLayoutMap] = useState<PartyLayoutMap>(loadPartyLayoutMap);
   const [editLayoutMode, setEditLayoutMode] = useState(false);
   const [pinnedEdits, setPinnedEdits] = useState<Record<number, string>>({});
-  const [pinSearch, setPinSearch] = useState("");
+  const [pinSearch, setPinSearchRaw] = useState(persistedPinSearch);
+  const setPinSearch = useCallback((v: string) => {
+    persistedPinSearch = v;
+    setPinSearchRaw(v);
+  }, []);
   const [valueSearchResults, setValueSearchResults] = useState<{ id: number; name: string; value: unknown }[] | null>(null);
 
   // Items tab state
-  const [itemCategory, setItemCategory] = useState<ItemCategory>("items");
+  const [itemCategory, setItemCategoryRaw] = useState<ItemCategory>(persistedItemCategory);
+  const setItemCategory = useCallback((v: ItemCategory) => {
+    persistedItemCategory = v;
+    setItemCategoryRaw(v);
+  }, []);
   const [catalog, setCatalog] = useState<CatalogItem[]>([]);
-  const [itemSearch, setItemSearch] = useState("");
-  const [itemPage, setItemPage] = useState(0);
+  const [itemSearch, setItemSearchRaw] = useState(persistedItemSearch);
+  const setItemSearch = useCallback((v: string) => {
+    persistedItemSearch = v;
+    setItemSearchRaw(v);
+  }, []);
+  const [itemPage, setItemPageRaw] = useState(persistedItemPage);
+  const setItemPage = useCallback((v: number) => {
+    persistedItemPage = v;
+    setItemPageRaw(v);
+  }, []);
 
   // Map & Vars tab state
   const [maps, setMaps] = useState<MapEntry[]>([]);
-  const [mapSearch, setMapSearch] = useState("");
-  const [mapPage, setMapPage] = useState(0);
+  const [mapSearch, setMapSearchRaw] = useState(persistedMapSearch);
+  const setMapSearch = useCallback((v: string) => {
+    persistedMapSearch = v;
+    setMapSearchRaw(v);
+  }, []);
+  const [mapPage, setMapPageRaw] = useState(persistedMapPage);
+  const setMapPage = useCallback((v: number) => {
+    persistedMapPage = v;
+    setMapPageRaw(v);
+  }, []);
   const [selectedMapId, setSelectedMapIdRaw] = useState<number>(persistedMapId);
   const setSelectedMapId = useCallback((id: number) => {
     persistedMapId = id;
@@ -1734,8 +1766,16 @@ function Content() {
   const [varInfo, setVarInfo] = useState<{ name: string; value: unknown } | null>(null);
   const [varVal, setVarVal] = useState("0");
   const [variablesList, setVariablesList] = useState<{ id: number; name: string; value: unknown }[]>([]);
-  const [varSearch, setVarSearch] = useState("");
-  const [varPage, setVarPage] = useState(0);
+  const [varSearch, setVarSearchRaw] = useState(persistedVarSearch);
+  const setVarSearch = useCallback((v: string) => {
+    persistedVarSearch = v;
+    setVarSearchRaw(v);
+  }, []);
+  const [varPage, setVarPageRaw] = useState(persistedVarPage);
+  const setVarPage = useCallback((v: number) => {
+    persistedVarPage = v;
+    setVarPageRaw(v);
+  }, []);
   const [scanBaseline, setScanBaseline] = useState<Record<number, { name: string; value: unknown }> | null>(null);
   const [scanCandidates, setScanCandidates] = useState<{ id: number; name: string; prev: unknown; curr: unknown }[] | null>(null);
   const [scanExactVal, setScanExactVal] = useState("");
@@ -1882,9 +1922,11 @@ function Content() {
       }
       if (targetId > 0) {
         loadMapPreview(targetId);
-        const idx = list.findIndex((m) => m.id === targetId);
-        if (idx >= 0) {
-          setMapPage(Math.floor(idx / 15));
+        if (!persistedMapSearch.trim()) {
+          const idx = list.findIndex((m) => m.id === targetId);
+          if (idx >= 0) {
+            setMapPage(Math.floor(idx / 15));
+          }
         }
       }
     }
