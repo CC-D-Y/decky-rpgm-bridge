@@ -1737,6 +1737,7 @@ function PaginationBar({
 
 let persistedTab: TabKey = "quick";
 let persistedMapId: number = 0;
+let lastKnownPlayerMapId: number = 0;
 let persistedTpMapId: number = 0;
 let persistedTpX: string = "1";
 let persistedTpY: string = "1";
@@ -2214,6 +2215,27 @@ function Content() {
       if (variablesList.length === 0) loadVariablesList();
     }
   }, [tab, status.inGame, status.mapId, itemCategory, loadParty, loadCatalog, loadMaps, loadVariablesList, loadMapPreview, maps.length, variablesList.length, selectedMapId, setSelectedMapId]);
+
+  // Auto-follow when the player actually changes map in-game
+  useEffect(() => {
+    if (!status.inGame || !status.mapId) return;
+    if (status.mapId !== lastKnownPlayerMapId) {
+      lastKnownPlayerMapId = status.mapId;
+      setSelectedMapId(status.mapId);
+      persistedTpMapId = status.mapId;
+      if (status.x !== undefined) setTpX(String(status.x));
+      if (status.y !== undefined) setTpY(String(status.y));
+      if (maps.length > 0 && !persistedMapSearch.trim()) {
+        const idx = maps.findIndex((m) => m.id === status.mapId);
+        if (idx >= 0) {
+          setMapPage(Math.floor(idx / 15));
+        }
+      }
+      if (tab === "map") {
+        loadMapPreview(status.mapId);
+      }
+    }
+  }, [status.inGame, status.mapId, status.x, status.y, maps, tab, setSelectedMapId, setTpX, setTpY, setMapPage, loadMapPreview]);
 
   const runAction = async (payload: Record<string, unknown>, toastBody?: string) => {
     const res = await sendBridgeAction(payload);
