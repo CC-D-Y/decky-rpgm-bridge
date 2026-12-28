@@ -1005,9 +1005,19 @@ function ExpandedMapModal({
   );
 }
 
+let persistedTab: TabKey = "quick";
+let persistedMapId: number = 1;
+
 function Content() {
   const [langSetting, setLangSetting] = useState<LangSetting>(getInitialLangSetting);
-  const [tab, setTab] = useState<TabKey>("quick");
+  const [tab, setTabRaw] = useState<TabKey>(persistedTab);
+  const setTab = useCallback((next: TabKey | ((prev: TabKey) => TabKey)) => {
+    setTabRaw((prev) => {
+      const resolved = typeof next === "function" ? next(prev) : next;
+      persistedTab = resolved;
+      return resolved;
+    });
+  }, []);
   const [status, setStatus] = useState<BridgeStatus>({ ok: false, connected: false });
   const [runningGames, setRunningGames] = useState<GameEntry[]>([]);
   const [games, setGames] = useState<GameEntry[]>([]);
@@ -1050,7 +1060,11 @@ function Content() {
 
   // Adv tab state
   const [maps, setMaps] = useState<MapEntry[]>([]);
-  const [selectedMapId, setSelectedMapId] = useState<number>(1);
+  const [selectedMapId, setSelectedMapIdRaw] = useState<number>(persistedMapId);
+  const setSelectedMapId = useCallback((id: number) => {
+    persistedMapId = id;
+    setSelectedMapIdRaw(id);
+  }, []);
   const [mapPreview, setMapPreview] = useState<MapPreviewData | null>(null);
   const [tpX, setTpX] = useState("1");
   const [tpY, setTpY] = useState("1");
