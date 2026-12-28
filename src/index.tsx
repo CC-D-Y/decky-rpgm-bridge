@@ -1159,6 +1159,7 @@ function MapPreviewCanvas({
   }, [data, tileSize, canvasW, canvasH, playerX, playerY, targetX, targetY]);
 
   const handleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    e.stopPropagation();
     if (dragRef.current.moved) {
       dragRef.current.moved = false;
       return;
@@ -1563,6 +1564,12 @@ function ExpandedMapModal({
           tabIndex={0}
           onFocus={() => setMapFocused(true)}
           onBlur={() => setMapFocused(false)}
+          onActivate={(e: any) => {
+            e?.preventDefault?.();
+            e?.stopPropagation?.();
+            onTeleport(selX, selY);
+            if (closeModal) closeModal();
+          }}
           onGamepadDirection={(e: any) => {
             const btn = e?.detail?.button;
             if (btn === GamepadButton.DIR_UP) {
@@ -1581,15 +1588,6 @@ function ExpandedMapModal({
               e.preventDefault?.();
               e.stopPropagation?.();
               moveCursor(1, 0);
-            }
-          }}
-          onButtonDown={(e: any) => {
-            const btn = e?.detail?.button;
-            if (btn === GamepadButton.OK) {
-              e.preventDefault?.();
-              e.stopPropagation?.();
-              onTeleport(selX, selY);
-              if (closeModal) closeModal();
             }
           }}
           style={{
@@ -3443,6 +3441,25 @@ function Content() {
                       setMiniPadFocused(false);
                       setMiniPadActive(false);
                     }}
+                    onActivate={(e: any) => {
+                      e?.preventDefault?.();
+                      e?.stopPropagation?.();
+                      if (!miniPadActive) {
+                        setMiniPadActive(true);
+                      } else {
+                        setMiniPadActive(false);
+                        executeTeleport(mapPreview.id, Number(tpX || 0), Number(tpY || 0));
+                      }
+                    }}
+                    onCancelButton={
+                      miniPadActive
+                        ? (e: any) => {
+                            e?.preventDefault?.();
+                            e?.stopPropagation?.();
+                            setMiniPadActive(false);
+                          }
+                        : undefined
+                    }
                     onGamepadDirection={(e: any) => {
                       if (!miniPadActive) return;
                       const btn = e?.detail?.button;
@@ -3464,23 +3481,6 @@ function Content() {
                         e.preventDefault?.();
                         e.stopPropagation?.();
                         setTpX(String(Math.min(mapPreview.width - 1, cx + 1)));
-                      }
-                    }}
-                    onButtonDown={(e: any) => {
-                      const btn = e?.detail?.button;
-                      if (!miniPadActive && btn === GamepadButton.OK) {
-                        e.preventDefault?.();
-                        e.stopPropagation?.();
-                        setMiniPadActive(true);
-                      } else if (miniPadActive && btn === GamepadButton.OK) {
-                        e.preventDefault?.();
-                        e.stopPropagation?.();
-                        setMiniPadActive(false);
-                        executeTeleport(mapPreview.id, Number(tpX || 0), Number(tpY || 0));
-                      } else if (miniPadActive && btn === GamepadButton.CANCEL) {
-                        e.preventDefault?.();
-                        e.stopPropagation?.();
-                        setMiniPadActive(false);
                       }
                     }}
                     style={{
