@@ -1407,11 +1407,20 @@ function Content() {
     if (res.ok && Array.isArray(res.maps)) {
       const list = res.maps as MapEntry[];
       setMaps(list);
-      if (selectedMapId === 0) {
+      let targetId = selectedMapId;
+      if (targetId === 0) {
         if (status.mapId && list.some((m) => m.id === status.mapId)) {
-          setSelectedMapId(status.mapId);
+          targetId = status.mapId;
+          setSelectedMapId(targetId);
         } else if (list.length > 0) {
-          setSelectedMapId(list[0].id);
+          targetId = list[0].id;
+          setSelectedMapId(targetId);
+        }
+      }
+      if (targetId > 0) {
+        const idx = list.findIndex((m) => m.id === targetId);
+        if (idx >= 0) {
+          setMapPage(Math.floor(idx / 15));
         }
       }
     }
