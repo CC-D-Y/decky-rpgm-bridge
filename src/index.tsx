@@ -1880,6 +1880,7 @@ function PaginationBar({
 }
 
 let persistedTab: TabKey = "quick";
+let persistedActorId: number = 0;
 let persistedMapId: number = 0;
 let lastKnownPlayerMapId: number = 0;
 let persistedTpMapId: number = 0;
@@ -1966,7 +1967,11 @@ function Content() {
 
   // Party tab state
   const [party, setParty] = useState<ActorData[]>([]);
-  const [selectedActorId, setSelectedActorId] = useState<number>(0);
+  const [selectedActorId, setSelectedActorIdRaw] = useState<number>(persistedActorId);
+  const setSelectedActorId = useCallback((id: number) => {
+    persistedActorId = id;
+    setSelectedActorIdRaw(id);
+  }, []);
   const [actorForm, setActorForm] = useState({
     level: "",
     exp: "",
@@ -3153,12 +3158,38 @@ function Content() {
         <PanelSection title={t.secParty}>
           {party.length > 0 && (
             <PanelSectionRow>
-              <DropdownItem
-                label={t.selectActor}
-                rgOptions={party.map((a) => ({ data: a.id, label: `${a.name} (Lv.${a.level})` }))}
-                selectedOption={selectedActorId}
-                onChange={(opt) => selectActorById(Number(opt.data))}
-              />
+              <Focusable
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: party.length === 1 ? "1fr" : "1fr 1fr",
+                  gap: "6px",
+                  width: "100%",
+                }}
+                flow-children="grid"
+              >
+                {party.map((a) => {
+                  const active = a.id === selectedActorId;
+                  return (
+                    <DialogButton
+                      key={a.id}
+                      style={{
+                        minWidth: 0,
+                        padding: "6px 6px",
+                        fontSize: "11px",
+                        fontWeight: active ? 700 : 500,
+                        background: active ? "#1a9fff" : undefined,
+                        color: active ? "#fff" : undefined,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                      onClick={() => selectActorById(a.id)}
+                    >
+                      {a.name} (Lv.{a.level})
+                    </DialogButton>
+                  );
+                })}
+              </Focusable>
             </PanelSectionRow>
           )}
 
