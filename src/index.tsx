@@ -961,22 +961,27 @@ function MapPreviewCanvas({
       }
     }
 
-    // Draw directional thin walls (edge-blocked passages) in dark navy
+    // Draw directional thin walls centered directly on tile grid edges for crisp alignment
     if (isHex4) {
-      const wallW = Math.max(2, Math.floor(tileSize * 0.28));
-      ctx.fillStyle = "#0f172a";
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = Math.max(2, Math.round(tileSize * 0.25));
+      ctx.lineCap = "square";
+      ctx.beginPath();
       for (let y = 0; y < data.height; y++) {
         for (let x = 0; x < data.width; x++) {
           const mask = parseInt(data.tiles[y * data.width + x] || "f", 16);
           if (mask === 0 || mask === 0xf || Number.isNaN(mask)) continue;
-          const px = x * tileSize;
-          const py = y * tileSize;
-          if (mask & 0x1) ctx.fillRect(px, py + tileSize - wallW, tileSize, wallW); // bottom wall
-          if (mask & 0x2) ctx.fillRect(px, py, wallW, tileSize); // left wall
-          if (mask & 0x4) ctx.fillRect(px + tileSize - wallW, py, wallW, tileSize); // right wall
-          if (mask & 0x8) ctx.fillRect(px, py, tileSize, wallW); // top wall
+          const x0 = x * tileSize;
+          const y0 = y * tileSize;
+          const x1 = x0 + tileSize;
+          const y1 = y0 + tileSize;
+          if (mask & 0x1) { ctx.moveTo(x0, y1); ctx.lineTo(x1, y1); } // bottom edge
+          if (mask & 0x2) { ctx.moveTo(x0, y0); ctx.lineTo(x0, y1); } // left edge
+          if (mask & 0x4) { ctx.moveTo(x1, y0); ctx.lineTo(x1, y1); } // right edge
+          if (mask & 0x8) { ctx.moveTo(x0, y0); ctx.lineTo(x1, y0); } // top edge
         }
       }
+      ctx.stroke();
     }
 
     // Draw events: blue for transfer/doors, yellow for NPCs/chests
