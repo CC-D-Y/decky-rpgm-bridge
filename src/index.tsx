@@ -179,6 +179,7 @@ const I18N: Record<Lang, Record<string, string>> = {
     mapPreviewHint: "點擊地圖任一格選取目標座標",
     mapSearchPlaceholder: "搜尋地圖名稱或 ID",
     mapCurrentBadge: "目前",
+    btnCurrentMap: "📍 目前地圖",
     mapLegendFloor: "可走地板",
     mapLegendWall: "牆/障礙",
     mapLegendDoor: "門/傳送",
@@ -379,6 +380,7 @@ const I18N: Record<Lang, Record<string, string>> = {
     mapPreviewHint: "点击地图任一格选取目标坐标",
     mapSearchPlaceholder: "搜索地图名称或 ID",
     mapCurrentBadge: "当前",
+    btnCurrentMap: "📍 当前地图",
     mapLegendFloor: "可走地板",
     mapLegendWall: "墙/障碍",
     mapLegendDoor: "门/传送",
@@ -572,6 +574,7 @@ const I18N: Record<Lang, Record<string, string>> = {
     mapPreviewHint: "Tap any tile to pick target coordinates",
     mapSearchPlaceholder: "Search map name or ID",
     mapCurrentBadge: "Current",
+    btnCurrentMap: "📍 Current Map",
     mapLegendFloor: "Walkable",
     mapLegendWall: "Wall",
     mapLegendDoor: "Door/Exit",
@@ -827,6 +830,7 @@ interface MapPreviewData {
   id: number;
   width: number;
   height: number;
+  tilesFormat?: string;
   tiles: string;
   events: { id: number; name: string; x: number; y: number; isTransfer?: boolean }[];
 }
@@ -925,12 +929,15 @@ function MapPreviewCanvas({
     ctx.fillStyle = "#1e293b";
     ctx.fillRect(0, 0, canvasW, canvasH);
 
+    const isHex4 = data.tilesFormat === "hex4";
+
     // Draw walkable floor tiles in clear light grey
     ctx.fillStyle = "#cbd5e1";
     for (let y = 0; y < data.height; y++) {
       for (let x = 0; x < data.width; x++) {
-        const ch = data.tiles[y * data.width + x];
-        if (ch === "1") {
+        const ch = data.tiles[y * data.width + x] || "f";
+        const walkable = isHex4 ? ch !== "f" : ch === "1";
+        if (walkable) {
           ctx.fillRect(x * tileSize, y * tileSize, tileSize, tileSize);
         }
       }
@@ -938,7 +945,7 @@ function MapPreviewCanvas({
 
     // Subtle grid lines when tiles are large enough
     if (tileSize >= 7) {
-      ctx.strokeStyle = "rgba(15, 23, 42, 0.25)";
+      ctx.strokeStyle = "rgba(15, 23, 42, 0.22)";
       ctx.lineWidth = 1;
       for (let x = 0; x <= data.width; x++) {
         ctx.beginPath();
@@ -951,6 +958,24 @@ function MapPreviewCanvas({
         ctx.moveTo(0, y * tileSize + 0.5);
         ctx.lineTo(canvasW, y * tileSize + 0.5);
         ctx.stroke();
+      }
+    }
+
+    // Draw directional thin walls (edge-blocked passages) in dark navy
+    if (isHex4) {
+      const wallW = Math.max(2, Math.floor(tileSize * 0.28));
+      ctx.fillStyle = "#0f172a";
+      for (let y = 0; y < data.height; y++) {
+        for (let x = 0; x < data.width; x++) {
+          const mask = parseInt(data.tiles[y * data.width + x] || "f", 16);
+          if (mask === 0 || mask === 0xf || Number.isNaN(mask)) continue;
+          const px = x * tileSize;
+          const py = y * tileSize;
+          if (mask & 0x1) ctx.fillRect(px, py + tileSize - wallW, tileSize, wallW); // bottom wall
+          if (mask & 0x2) ctx.fillRect(px, py, wallW, tileSize); // left wall
+          if (mask & 0x4) ctx.fillRect(px + tileSize - wallW, py, wallW, tileSize); // right wall
+          if (mask & 0x8) ctx.fillRect(px, py, tileSize, wallW); // top wall
+        }
       }
     }
 
@@ -1402,13 +1427,30 @@ function Content() {
     }
   }, []);
 
+  const jumpToCurrentMap = useCallback(
+    (mapList?: MapEntry[]) => {
+      if (!status.mapId) return;
+      const list = mapList || maps;
+      setSelectedMapId(status.mapId);
+      if (status.x !== undefined) setTpX(String(status.x));
+      if (status.y !== undefined) setTpY(String(status.y));
+      setMapSearch("");
+      loadMapPreview(status.mapId);
+      const idx = list.findIndex((m) => m.id === status.mapId);
+      if (idx >= 0) {
+        setMapPage(Math.floor(idx / 15));
+      }
+    },
+    [status.mapId, status.x, status.y, maps, setSelectedMapId, setTpX, setTpY, loadMapPreview]
+  );
+
   const loadMaps = useCallback(async () => {
     const res = await bridgeGet("/maps");
     if (res.ok && Array.isArray(res.maps)) {
       const list = res.maps as MapEntry[];
       setMaps(list);
       let targetId = selectedMapId;
-      if (targetId === 0) {
+      if (targetId === 0 || !list.some((m) => m.id === targetId)) {
         if (status.mapId && list.some((m) => m.id === status.mapId)) {
           targetId = status.mapId;
           setSelectedMapId(targetId);
@@ -1418,13 +1460,14 @@ function Content() {
         }
       }
       if (targetId > 0) {
+        loadMapPreview(targetId);
         const idx = list.findIndex((m) => m.id === targetId);
         if (idx >= 0) {
           setMapPage(Math.floor(idx / 15));
         }
       }
     }
-  }, [selectedMapId, setSelectedMapId, status.mapId]);
+  }, [selectedMapId, setSelectedMapId, status.mapId, loadMapPreview]);
 
   const loadMapPreview = useCallback(async (mid: number) => {
     const res = await bridgeGet(`/mapdata?id=${mid}`);
@@ -2811,9 +2854,23 @@ function Content() {
       {status.inGame && tab === "map" && (
         <PanelSection title={t.secTeleport}>
           <PanelSectionRow>
-            <ButtonItem layout="below" onClick={loadMaps}>
-              {t.loadMaps} ({maps.length})
-            </ButtonItem>
+            <Focusable
+              style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px", width: "100%" }}
+              flow-children="horizontal"
+            >
+              <DialogButton
+                style={{ minWidth: 0, padding: "7px 4px", fontSize: "11px" }}
+                onClick={() => jumpToCurrentMap()}
+              >
+                {t.btnCurrentMap} {status.mapId ? `(#${status.mapId})` : ""}
+              </DialogButton>
+              <DialogButton
+                style={{ minWidth: 0, padding: "7px 4px", fontSize: "11px" }}
+                onClick={loadMaps}
+              >
+                {t.loadMaps} ({maps.length})
+              </DialogButton>
+            </Focusable>
           </PanelSectionRow>
           {maps.length > 0 && (
             <>

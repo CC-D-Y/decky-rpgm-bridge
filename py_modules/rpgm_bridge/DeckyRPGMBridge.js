@@ -309,28 +309,30 @@
                     : null;
             const flags = tileset && Array.isArray(tileset.flags) ? tileset.flags : null;
 
-            // '1' = walkable floor, '0' = wall / furniture / impassable / void
+            // Encode each tile's 4-direction blocked bitmask as single hex char '0'-'f'
+            // bits: 0x1=down, 0x2=left, 0x4=right, 0x8=up; 0xf=fully blocked/wall
+            const HEX = "0123456789abcdef";
             const tiles = new Array(size);
             for (let i = 0; i < size; i++) {
-                let passable = false;
+                let mask = 0x0f;
                 if (flags) {
                     let decided = false;
                     for (let z = 3; z >= 0; z--) {
                         const tileId = data[z * size + i] || 0;
                         if (tileId === 0) continue;
                         const flag = flags[tileId] || 0;
-                        if ((flag & 0x10) !== 0) continue; // star tile (does not affect passage)
-                        passable = (flag & 0x0f) !== 0x0f;
+                        if ((flag & 0x10) !== 0) continue; // star tile
+                        mask = flag & 0x0f;
                         decided = true;
                         break;
                     }
-                    if (!decided) passable = false;
+                    if (!decided) mask = 0x0f;
                 } else {
                     const layer0 = data[i] || 0;
                     const layer1 = data[size + i] || 0;
-                    passable = layer0 > 0 || layer1 > 0;
+                    mask = layer0 > 0 || layer1 > 0 ? 0x00 : 0x0f;
                 }
-                tiles[i] = passable ? "1" : "0";
+                tiles[i] = HEX[mask];
             }
 
             const events = [];
@@ -367,6 +369,7 @@
                 id,
                 width,
                 height,
+                tilesFormat: "hex4",
                 tiles: tiles.join(""),
                 events,
             };
