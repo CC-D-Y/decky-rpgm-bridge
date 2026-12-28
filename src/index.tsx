@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useMemo } from "react";
+import React, { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import {
   ButtonItem,
   ConfirmModal,
@@ -1154,24 +1154,47 @@ function Content() {
     { key: "manage", label: t.tabManage },
   ];
 
+  const tabBtnRefs = useRef<Partial<Record<TabKey, HTMLButtonElement | null>>>({});
+  const lastTabSwitchRef = useRef<number>(0);
+
   const handleGamepadTabSwitch = (evt: any) => {
     const btn = evt && evt.detail ? evt.detail.button : undefined;
     if (btn !== GamepadButton.BUMPER_LEFT && btn !== GamepadButton.BUMPER_RIGHT) return;
     const activeTag = document.activeElement ? document.activeElement.tagName : "";
     if (activeTag === "INPUT" || activeTag === "TEXTAREA") return;
+
+    const now = Date.now();
+    if (now - lastTabSwitchRef.current < 200) {
+      if (typeof evt.preventDefault === "function") evt.preventDefault();
+      if (typeof evt.stopPropagation === "function") evt.stopPropagation();
+      return;
+    }
+    lastTabSwitchRef.current = now;
+
     const keys: TabKey[] = ["quick", "party", "items", "adv", "manage"];
     const idx = keys.indexOf(tab);
     const nextIdx =
       btn === GamepadButton.BUMPER_RIGHT
         ? (idx + 1) % keys.length
         : (idx - 1 + keys.length) % keys.length;
-    setTab(keys[nextIdx]);
+    const nextKey = keys[nextIdx];
+
+    setTab(nextKey);
+    const focusTarget = () => {
+      const el = tabBtnRefs.current[nextKey];
+      if (el && typeof el.focus === "function") {
+        el.focus();
+      }
+    };
+    focusTarget();
+    requestAnimationFrame(focusTarget);
+
     if (typeof evt.preventDefault === "function") evt.preventDefault();
     if (typeof evt.stopPropagation === "function") evt.stopPropagation();
   };
 
   return (
-    <Focusable autoFocus onButtonDown={handleGamepadTabSwitch}>
+    <Focusable onButtonDown={handleGamepadTabSwitch}>
       {/* 固定頂部：連線狀態 + 重啟提醒 + 五大分頁切換 */}
       <PanelSection>
         <PanelSectionRow>
@@ -1257,6 +1280,9 @@ function Content() {
               return (
                 <DialogButton
                   key={item.key}
+                  ref={(el) => {
+                    tabBtnRefs.current[item.key] = el;
+                  }}
                   style={{
                     minWidth: 0,
                     padding: "6px 2px",
