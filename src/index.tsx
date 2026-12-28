@@ -20,7 +20,7 @@ import { FaGamepad } from "react-icons/fa";
 
 type Lang = "zh-TW" | "zh-CN" | "en";
 type LangSetting = "auto" | Lang;
-type TabKey = "quick" | "party" | "items" | "adv" | "manage";
+type TabKey = "quick" | "party" | "items" | "map" | "vars" | "manage";
 type ItemCategory = "items" | "weapons" | "armors";
 
 const STORAGE_LANG_KEY = "decky_rpgm_bridge_lang";
@@ -161,8 +161,11 @@ const I18N: Record<Lang, Record<string, string>> = {
     tabQuick: "常用",
     tabParty: "角色",
     tabItems: "道具",
-    tabAdv: "進階",
+    tabMap: "地圖",
+    tabVars: "變數",
     tabManage: "管理",
+    btnPrevPage: "◀ 上一頁",
+    btnNextPage: "下一頁 ▶",
     statusConnected: "● 已連線",
     statusWaitingSave: "● 已連線，等待讀取存檔",
     statusDisconnected: "○ 未連線",
@@ -357,8 +360,11 @@ const I18N: Record<Lang, Record<string, string>> = {
     tabQuick: "常用",
     tabParty: "角色",
     tabItems: "道具",
-    tabAdv: "进阶",
+    tabMap: "地图",
+    tabVars: "变量",
     tabManage: "管理",
+    btnPrevPage: "◀ 上一页",
+    btnNextPage: "下一页 ▶",
     statusConnected: "● 已连接",
     statusWaitingSave: "● 已连接，等待读取存档",
     statusDisconnected: "○ 未连接",
@@ -546,8 +552,11 @@ const I18N: Record<Lang, Record<string, string>> = {
     tabQuick: "Quick",
     tabParty: "Party",
     tabItems: "Items",
-    tabAdv: "Adv",
-    tabManage: "Manage",
+    tabMap: "Map",
+    tabVars: "Vars",
+    tabManage: "Mgr",
+    btnPrevPage: "◀ Prev",
+    btnNextPage: "Next ▶",
     statusConnected: "● Connected",
     statusWaitingSave: "● Connected, waiting for save",
     statusDisconnected: "○ Disconnected",
@@ -1095,6 +1104,58 @@ function ExpandedMapModal({
   );
 }
 
+function PaginationBar({
+  page,
+  totalItems,
+  pageSize,
+  prevText,
+  nextText,
+  onChange,
+}: {
+  page: number;
+  totalItems: number;
+  pageSize: number;
+  prevText: string;
+  nextText: string;
+  onChange: (nextPage: number) => void;
+}) {
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  if (totalPages <= 1) return null;
+  const safePage = Math.max(0, Math.min(totalPages - 1, page));
+  return (
+    <PanelSectionRow>
+      <Focusable
+        style={{
+          display: "grid",
+          gridTemplateColumns: "1fr auto 1fr",
+          gap: "6px",
+          width: "100%",
+          alignItems: "center",
+        }}
+        flow-children="horizontal"
+      >
+        <DialogButton
+          disabled={safePage <= 0}
+          style={{ minWidth: 0, padding: "5px 4px", fontSize: "11px" }}
+          onClick={() => onChange(Math.max(0, safePage - 1))}
+        >
+          {prevText}
+        </DialogButton>
+        <div style={{ fontSize: "11px", color: "#ccc", fontWeight: 600, padding: "0 4px" }}>
+          {safePage + 1} / {totalPages}
+        </div>
+        <DialogButton
+          disabled={safePage >= totalPages - 1}
+          style={{ minWidth: 0, padding: "5px 4px", fontSize: "11px" }}
+          onClick={() => onChange(Math.min(totalPages - 1, safePage + 1))}
+        >
+          {nextText}
+        </DialogButton>
+      </Focusable>
+    </PanelSectionRow>
+  );
+}
+
 let persistedTab: TabKey = "quick";
 let persistedMapId: number = 0;
 
@@ -1147,10 +1208,12 @@ function Content() {
   const [itemCategory, setItemCategory] = useState<ItemCategory>("items");
   const [catalog, setCatalog] = useState<CatalogItem[]>([]);
   const [itemSearch, setItemSearch] = useState("");
+  const [itemPage, setItemPage] = useState(0);
 
-  // Adv tab state
+  // Map & Vars tab state
   const [maps, setMaps] = useState<MapEntry[]>([]);
   const [mapSearch, setMapSearch] = useState("");
+  const [mapPage, setMapPage] = useState(0);
   const [selectedMapId, setSelectedMapIdRaw] = useState<number>(persistedMapId);
   const setSelectedMapId = useCallback((id: number) => {
     persistedMapId = id;
@@ -1168,6 +1231,7 @@ function Content() {
   const [varVal, setVarVal] = useState("0");
   const [variablesList, setVariablesList] = useState<{ id: number; name: string; value: unknown }[]>([]);
   const [varSearch, setVarSearch] = useState("");
+  const [varPage, setVarPage] = useState(0);
   const [scanBaseline, setScanBaseline] = useState<Record<number, { name: string; value: unknown }> | null>(null);
   const [scanCandidates, setScanCandidates] = useState<{ id: number; name: string; prev: unknown; curr: unknown }[] | null>(null);
   const [scanExactVal, setScanExactVal] = useState("");
@@ -1397,14 +1461,16 @@ function Content() {
       loadVariablesList();
     }
     if (tab === "items") loadCatalog(itemCategory);
-    if (tab === "adv") {
+    if (tab === "map") {
       if (maps.length === 0) loadMaps();
-      if (variablesList.length === 0) loadVariablesList();
       const targetMid = selectedMapId > 0 ? selectedMapId : status.mapId || 0;
       if (targetMid > 0) {
         if (selectedMapId === 0) setSelectedMapId(targetMid);
         loadMapPreview(targetMid);
       }
+    }
+    if (tab === "vars") {
+      if (variablesList.length === 0) loadVariablesList();
     }
   }, [tab, status.inGame, status.mapId, itemCategory, loadParty, loadCatalog, loadMaps, loadVariablesList, loadMapPreview, maps.length, variablesList.length, selectedMapId, setSelectedMapId]);
 
@@ -1751,7 +1817,8 @@ function Content() {
     { key: "quick", label: t.tabQuick },
     { key: "party", label: t.tabParty },
     { key: "items", label: t.tabItems },
-    { key: "adv", label: t.tabAdv },
+    { key: "map", label: t.tabMap },
+    { key: "vars", label: t.tabVars },
     { key: "manage", label: t.tabManage },
   ];
 
@@ -1772,7 +1839,7 @@ function Content() {
     }
     lastTabSwitchRef.current = now;
 
-    const keys: TabKey[] = ["quick", "party", "items", "adv", "manage"];
+    const keys: TabKey[] = ["quick", "party", "items", "map", "vars", "manage"];
     const idx = keys.indexOf(tab);
     const nextIdx =
       btn === GamepadButton.BUMPER_RIGHT
@@ -1879,8 +1946,8 @@ function Content() {
           <Focusable
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
-              gap: "4px",
+              gridTemplateColumns: "repeat(6, minmax(0, 1fr))",
+              gap: "3px",
               width: "100%",
               padding: "2px 0",
             }}
@@ -2537,7 +2604,10 @@ function Content() {
                     background: itemCategory === cat ? "#1a9fff" : undefined,
                     color: itemCategory === cat ? "#fff" : undefined,
                   }}
-                  onClick={() => setItemCategory(cat)}
+                  onClick={() => {
+                    setItemCategory(cat);
+                    setItemPage(0);
+                  }}
                 >
                   {cat === "items" ? t.catItems : cat === "weapons" ? t.catWeapons : t.catArmors}
                 </DialogButton>
@@ -2549,13 +2619,22 @@ function Content() {
             <TextField
               label={t.searchItem}
               value={itemSearch}
-              onChange={(e) => setItemSearch(e.target.value)}
+              onChange={(e) => {
+                setItemSearch(e.target.value);
+                setItemPage(0);
+              }}
             />
           </PanelSectionRow>
 
           {itemSearch !== "" && (
             <PanelSectionRow>
-              <ButtonItem layout="below" onClick={() => setItemSearch("")}>
+              <ButtonItem
+                layout="below"
+                onClick={() => {
+                  setItemSearch("");
+                  setItemPage(0);
+                }}
+              >
                 {t.btnClear}
               </ButtonItem>
             </PanelSectionRow>
@@ -2584,12 +2663,15 @@ function Content() {
             </PanelSectionRow>
           ) : (
             <>
-              {filteredItems.length > 25 && (
-                <PanelSectionRow>
-                  <div style={{ fontSize: "11px", color: "#aaa" }}>{t.itemsShownHint}</div>
-                </PanelSectionRow>
-              )}
-              {filteredItems.slice(0, 25).map((item) => (
+              <PaginationBar
+                page={itemPage}
+                totalItems={filteredItems.length}
+                pageSize={20}
+                prevText={t.btnPrevPage}
+                nextText={t.btnNextPage}
+                onChange={setItemPage}
+              />
+              {filteredItems.slice(itemPage * 20, (itemPage + 1) * 20).map((item) => (
                 <PanelSectionRow key={`${itemCategory}-${item.id}`}>
                   <div style={{ width: "100%", padding: "4px 0" }}>
                     <div style={{ fontSize: "12px", fontWeight: 600, marginBottom: "4px" }}>
@@ -2648,8 +2730,156 @@ function Content() {
         </PanelSection>
       )}
 
-      {/* 分頁 4：進階（傳送、開關、變數） */}
-      {status.inGame && tab === "adv" && (
+      {/* 分頁 4：地圖（獨立分頁：迷你地圖預覽、放大、座標傳送、搜尋與翻頁清單） */}
+      {status.inGame && tab === "map" && (
+        <PanelSection title={t.secTeleport}>
+          <PanelSectionRow>
+            <ButtonItem layout="below" onClick={loadMaps}>
+              {t.loadMaps} ({maps.length})
+            </ButtonItem>
+          </PanelSectionRow>
+          {maps.length > 0 && (
+            <>
+              {mapPreview && mapPreview.id === selectedMapId && (
+                <>
+                  <PanelSectionRow>
+                    <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: "6px" }}>
+                      <div style={{ fontSize: "12px", fontWeight: 700, color: "#80d4ff" }}>
+                        #{mapPreview.id} {maps.find((m) => m.id === mapPreview.id)?.name || ""} ({mapPreview.width}x{mapPreview.height})
+                      </div>
+                      <div style={{ fontSize: "11px", color: "#aaa", lineHeight: 1.4 }}>
+                        {t.mapPreviewHint}
+                      </div>
+                      <MapPreviewCanvas
+                        data={mapPreview}
+                        maxWidth={272}
+                        maxHeight={210}
+                        playerX={status.mapId === mapPreview.id ? status.x : undefined}
+                        playerY={status.mapId === mapPreview.id ? status.y : undefined}
+                        targetX={Number(tpX || 0)}
+                        targetY={Number(tpY || 0)}
+                        legendLabels={mapLegendLabels}
+                        onPick={(x, y) => {
+                          setTpX(String(x));
+                          setTpY(String(y));
+                        }}
+                      />
+                    </div>
+                  </PanelSectionRow>
+                  <PanelSectionRow>
+                    <ButtonItem
+                      layout="below"
+                      onClick={() => {
+                        const mapName = maps.find((m) => m.id === mapPreview.id)?.name || "";
+                        showModal(
+                          <ExpandedMapModal
+                            title={mapName}
+                            hint={t.mapPreviewHint}
+                            closeText={t.mapModalClose}
+                            legendLabels={mapLegendLabels}
+                            data={mapPreview}
+                            playerX={status.mapId === mapPreview.id ? status.x : undefined}
+                            playerY={status.mapId === mapPreview.id ? status.y : undefined}
+                            initialX={Number(tpX || 0)}
+                            initialY={Number(tpY || 0)}
+                            onPick={(x, y) => {
+                              setTpX(String(x));
+                              setTpY(String(y));
+                            }}
+                          />
+                        );
+                      }}
+                    >
+                      {t.btnExpandMap}
+                    </ButtonItem>
+                  </PanelSectionRow>
+                </>
+              )}
+
+              <PanelSectionRow>
+                <Focusable
+                  style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px", width: "100%" }}
+                  flow-children="horizontal"
+                >
+                  <TextField label={t.coordX} value={tpX} onChange={(e) => setTpX(e.target.value)} />
+                  <TextField label={t.coordY} value={tpY} onChange={(e) => setTpY(e.target.value)} />
+                </Focusable>
+              </PanelSectionRow>
+              <PanelSectionRow>
+                <ButtonItem
+                  layout="below"
+                  onClick={() =>
+                    confirmDangerous(t.warnTeleportTitle, t.warnTeleportDesc, () => {
+                      runAction(
+                        { type: "teleport", mapId: selectedMapId, x: Number(tpX), y: Number(tpY) },
+                        `Teleport -> #${selectedMapId} (${tpX}, ${tpY})`
+                      );
+                    })
+                  }
+                >
+                  {t.teleportBtn}
+                </ButtonItem>
+              </PanelSectionRow>
+
+              <PanelSectionRow>
+                <TextField
+                  label={t.mapSearchPlaceholder}
+                  value={mapSearch}
+                  onChange={(e) => {
+                    setMapSearch(e.target.value);
+                    setMapPage(0);
+                  }}
+                />
+              </PanelSectionRow>
+              {mapSearch !== "" && (
+                <PanelSectionRow>
+                  <ButtonItem
+                    layout="below"
+                    onClick={() => {
+                      setMapSearch("");
+                      setMapPage(0);
+                    }}
+                  >
+                    {t.btnClear}
+                  </ButtonItem>
+                </PanelSectionRow>
+              )}
+
+              <PaginationBar
+                page={mapPage}
+                totalItems={filteredMaps.length}
+                pageSize={15}
+                prevText={t.btnPrevPage}
+                nextText={t.btnNextPage}
+                onChange={setMapPage}
+              />
+
+              {filteredMaps.slice(mapPage * 15, (mapPage + 1) * 15).map((m) => {
+                const isSel = m.id === selectedMapId;
+                const isCur = m.id === status.mapId;
+                return (
+                  <PanelSectionRow key={`map-item-${m.id}`}>
+                    <ButtonItem
+                      layout="below"
+                      onClick={() => {
+                        setSelectedMapId(m.id);
+                        loadMapPreview(m.id);
+                      }}
+                    >
+                      <span style={{ color: isSel ? "#80d4ff" : undefined, fontWeight: isSel ? 700 : 400 }}>
+                        {isSel ? "▶ " : ""}#{m.id} {m.name} {isCur ? `[${t.mapCurrentBadge}]` : ""}
+                      </span>
+                    </ButtonItem>
+                  </PanelSectionRow>
+                );
+              })}
+            </>
+          )}
+        </PanelSection>
+      )}
+
+      {/* 分頁 5：變數（變數快照篩選器 + 開關與變數讀寫） */}
+      {status.inGame && tab === "vars" && (
         <>
           <PanelSection title={t.secVarScanner}>
             <PanelSectionRow>
@@ -2768,132 +2998,6 @@ function Content() {
                   </div>
                 </PanelSectionRow>
               ))}
-          </PanelSection>
-
-          <PanelSection title={t.secTeleport}>
-            <PanelSectionRow>
-              <ButtonItem layout="below" onClick={loadMaps}>
-                {t.loadMaps} ({maps.length})
-              </ButtonItem>
-            </PanelSectionRow>
-            {maps.length > 0 && (
-              <>
-                {mapPreview && mapPreview.id === selectedMapId && (
-                  <>
-                    <PanelSectionRow>
-                      <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: "6px" }}>
-                        <div style={{ fontSize: "12px", fontWeight: 700, color: "#80d4ff" }}>
-                          #{mapPreview.id} {maps.find((m) => m.id === mapPreview.id)?.name || ""} ({mapPreview.width}x{mapPreview.height})
-                        </div>
-                        <div style={{ fontSize: "11px", color: "#aaa", lineHeight: 1.4 }}>
-                          {t.mapPreviewHint}
-                        </div>
-                        <MapPreviewCanvas
-                          data={mapPreview}
-                          maxWidth={272}
-                          maxHeight={210}
-                          playerX={status.mapId === mapPreview.id ? status.x : undefined}
-                          playerY={status.mapId === mapPreview.id ? status.y : undefined}
-                          targetX={Number(tpX || 0)}
-                          targetY={Number(tpY || 0)}
-                          legendLabels={mapLegendLabels}
-                          onPick={(x, y) => {
-                            setTpX(String(x));
-                            setTpY(String(y));
-                          }}
-                        />
-                      </div>
-                    </PanelSectionRow>
-                    <PanelSectionRow>
-                      <ButtonItem
-                        layout="below"
-                        onClick={() => {
-                          const mapName = maps.find((m) => m.id === mapPreview.id)?.name || "";
-                          showModal(
-                            <ExpandedMapModal
-                              title={mapName}
-                              hint={t.mapPreviewHint}
-                              closeText={t.mapModalClose}
-                              legendLabels={mapLegendLabels}
-                              data={mapPreview}
-                              playerX={status.mapId === mapPreview.id ? status.x : undefined}
-                              playerY={status.mapId === mapPreview.id ? status.y : undefined}
-                              initialX={Number(tpX || 0)}
-                              initialY={Number(tpY || 0)}
-                              onPick={(x, y) => {
-                                setTpX(String(x));
-                                setTpY(String(y));
-                              }}
-                            />
-                          );
-                        }}
-                      >
-                        {t.btnExpandMap}
-                      </ButtonItem>
-                    </PanelSectionRow>
-                  </>
-                )}
-
-                <PanelSectionRow>
-                  <Focusable
-                    style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px", width: "100%" }}
-                    flow-children="horizontal"
-                  >
-                    <TextField label={t.coordX} value={tpX} onChange={(e) => setTpX(e.target.value)} />
-                    <TextField label={t.coordY} value={tpY} onChange={(e) => setTpY(e.target.value)} />
-                  </Focusable>
-                </PanelSectionRow>
-                <PanelSectionRow>
-                  <ButtonItem
-                    layout="below"
-                    onClick={() =>
-                      confirmDangerous(t.warnTeleportTitle, t.warnTeleportDesc, () => {
-                        runAction(
-                          { type: "teleport", mapId: selectedMapId, x: Number(tpX), y: Number(tpY) },
-                          `Teleport -> #${selectedMapId} (${tpX}, ${tpY})`
-                        );
-                      })
-                    }
-                  >
-                    {t.teleportBtn}
-                  </ButtonItem>
-                </PanelSectionRow>
-
-                <PanelSectionRow>
-                  <TextField
-                    label={t.mapSearchPlaceholder}
-                    value={mapSearch}
-                    onChange={(e) => setMapSearch(e.target.value)}
-                  />
-                </PanelSectionRow>
-                {mapSearch !== "" && (
-                  <PanelSectionRow>
-                    <ButtonItem layout="below" onClick={() => setMapSearch("")}>
-                      {t.btnClear}
-                    </ButtonItem>
-                  </PanelSectionRow>
-                )}
-                {filteredMaps.slice(0, 20).map((m) => {
-                  const isSel = m.id === selectedMapId;
-                  const isCur = m.id === status.mapId;
-                  return (
-                    <PanelSectionRow key={`map-item-${m.id}`}>
-                      <ButtonItem
-                        layout="below"
-                        onClick={() => {
-                          setSelectedMapId(m.id);
-                          loadMapPreview(m.id);
-                        }}
-                      >
-                        <span style={{ color: isSel ? "#80d4ff" : undefined, fontWeight: isSel ? 700 : 400 }}>
-                          {isSel ? "▶ " : ""}#{m.id} {m.name} {isCur ? `[${t.mapCurrentBadge}]` : ""}
-                        </span>
-                      </ButtonItem>
-                    </PanelSectionRow>
-                  );
-                })}
-              </>
-            )}
           </PanelSection>
 
           <PanelSection title={t.secSwitchVar}>
@@ -3022,6 +3126,7 @@ function Content() {
                 value={varSearch}
                 onChange={(e) => {
                   setVarSearch(e.target.value);
+                  setVarPage(0);
                   if (!e.target.value.trim()) setValueSearchResults(null);
                 }}
               />
@@ -3032,6 +3137,7 @@ function Content() {
                   layout="below"
                   onClick={() => {
                     setVarSearch("");
+                    setVarPage(0);
                     setValueSearchResults(null);
                   }}
                 >
@@ -3073,23 +3179,34 @@ function Content() {
                 ))}
               </>
             )}
-            {valueSearchResults === null &&
-              filteredVars.slice(0, 20).map((v) => (
-                <PanelSectionRow key={`var-${v.id}`}>
-                  <ButtonItem
-                    layout="below"
-                    label={`#${v.id} ${v.name}`}
-                    description={`= ${String(v.value)}`}
-                    onClick={() => {
-                      setVarId(String(v.id));
-                      setVarInfo({ name: v.name, value: v.value });
-                      setVarVal(String(v.value ?? 0));
-                    }}
-                  >
-                    #{v.id} ({String(v.value)})
-                  </ButtonItem>
-                </PanelSectionRow>
-              ))}
+            {valueSearchResults === null && (
+              <>
+                <PaginationBar
+                  page={varPage}
+                  totalItems={filteredVars.length}
+                  pageSize={20}
+                  prevText={t.btnPrevPage}
+                  nextText={t.btnNextPage}
+                  onChange={setVarPage}
+                />
+                {filteredVars.slice(varPage * 20, (varPage + 1) * 20).map((v) => (
+                  <PanelSectionRow key={`var-${v.id}`}>
+                    <ButtonItem
+                      layout="below"
+                      label={`#${v.id} ${v.name}`}
+                      description={`= ${String(v.value)}`}
+                      onClick={() => {
+                        setVarId(String(v.id));
+                        setVarInfo({ name: v.name, value: v.value });
+                        setVarVal(String(v.value ?? 0));
+                      }}
+                    >
+                      #{v.id} ({String(v.value)})
+                    </ButtonItem>
+                  </PanelSectionRow>
+                ))}
+              </>
+            )}
           </PanelSection>
         </>
       )}
