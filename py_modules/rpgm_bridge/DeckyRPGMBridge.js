@@ -19,7 +19,7 @@
 
     const PORT = 45910;
     const HOST = "127.0.0.1";
-    const BRIDGE_VERSION = "1.3.2";
+    const BRIDGE_VERSION = "1.3.3";
 
     const state = {
         godMode: false,
@@ -335,11 +335,11 @@
                 tiles[i] = HEX[mask];
             }
 
-            function extractPageRewards(page) {
+            function extractListRewards(list, depth, visitedCommon, ceName) {
                 const found = [];
-                if (!page || !Array.isArray(page.list)) return found;
-                for (let c = 0; c < page.list.length; c++) {
-                    const cmd = page.list[c];
+                if (!Array.isArray(list)) return found;
+                for (let c = 0; c < list.length; c++) {
+                    const cmd = list[c];
                     if (!cmd || !Array.isArray(cmd.parameters)) continue;
                     const p = cmd.parameters;
                     if (cmd.code === 125 && Number(p[0]) === 0) {
@@ -363,9 +363,56 @@
                         const nm = db && db.name ? String(db.name).trim() : "Armor#" + arId;
                         const qty = Number(p[2]) === 0 ? Number(p[3] || 1) : null;
                         found.push(qty !== null && qty > 1 ? nm + " x" + qty : nm);
+                    } else if (cmd.code === 117 && depth < 2) {
+                        const ceId = Number(p[0] || 0);
+                        if (
+                            ceId > 0 &&
+                            !visitedCommon[ceId] &&
+                            typeof $dataCommonEvents !== "undefined" &&
+                            Array.isArray($dataCommonEvents) &&
+                            $dataCommonEvents[ceId] &&
+                            Array.isArray($dataCommonEvents[ceId].list)
+                        ) {
+                            visitedCommon[ceId] = true;
+                            const nextCeName = $dataCommonEvents[ceId].name ? String($dataCommonEvents[ceId].name).trim() : "";
+                            const sub = extractListRewards($dataCommonEvents[ceId].list, depth + 1, visitedCommon, nextCeName);
+                            for (let s = 0; s < sub.length; s++) {
+                                found.push(sub[s]);
+                            }
+                        }
+                    } else if (cmd.code === 355 || cmd.code === 655) {
+                        const line = String(p[0] || "");
+                        if (/gainItem|gainGold|addItem|getItem/i.test(line)) {
+                            const goldM = line.match(/gainGold\s*\(\s*(\d+)/i);
+                            const itemM = line.match(/\$dataItems\s*\[\s*(\d+)\s*\]/);
+                            const wpM = line.match(/\$dataWeapons\s*\[\s*(\d+)\s*\]/);
+                            const arM = line.match(/\$dataArmors\s*\[\s*(\d+)\s*\]/);
+                            if (goldM) {
+                                found.push(goldM[1] + "G");
+                            } else if (itemM && typeof $dataItems !== "undefined" && Array.isArray($dataItems) && $dataItems[Number(itemM[1])]) {
+                                found.push(String($dataItems[Number(itemM[1])].name || ("Item#" + itemM[1])).trim());
+                            } else if (wpM && typeof $dataWeapons !== "undefined" && Array.isArray($dataWeapons) && $dataWeapons[Number(wpM[1])]) {
+                                found.push(String($dataWeapons[Number(wpM[1])].name || ("Weapon#" + wpM[1])).trim());
+                            } else if (arM && typeof $dataArmors !== "undefined" && Array.isArray($dataArmors) && $dataArmors[Number(arM[1])]) {
+                                found.push(String($dataArmors[Number(arM[1])].name || ("Armor#" + arM[1])).trim());
+                            } else {
+                                found.push(ceName || "Item/Loot");
+                            }
+                        }
+                    } else if (cmd.code === 356 || cmd.code === 357) {
+                        const rawCmd = p.map((x) => (typeof x === "string" ? x : JSON.stringify(x || ""))).join(" ");
+                        if (/gain.?item|get.?item|add.?item|gain.?gold|treasure|loot|chest|drop|アイテム取得|入手|獲得/i.test(rawCmd)) {
+                            found.push(ceName || "Item/Loot");
+                        }
                     }
                 }
                 return found;
+            }
+
+            function extractPageRewards(page) {
+                if (!page || !Array.isArray(page.list)) return [];
+                if (Number(page.trigger) === 4) return []; // skip parallel background controller events
+                return extractListRewards(page.list, 0, {}, "");
             }
 
             const isCurrentMap =
