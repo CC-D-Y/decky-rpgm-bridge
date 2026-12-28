@@ -190,6 +190,9 @@ const I18N: Record<Lang, Record<string, string>> = {
     mapEventAtPos: "事件",
     btnExpandMap: "🔍 放大檢視地圖",
     mapModalClose: "關閉",
+    mapZoomFit: "適中",
+    mapCenterPlayer: "🎯 主角",
+    mapCenterTarget: "🎯 目標",
     fastTeleportLabel: "快速傳送（不詢問）",
     fastTeleportDesc: "開啟後可直接傳送，且連點地圖同一格兩下即立刻傳送",
     inBattleBadge: "戰鬥中",
@@ -393,6 +396,9 @@ const I18N: Record<Lang, Record<string, string>> = {
     mapEventAtPos: "事件",
     btnExpandMap: "🔍 放大查看地图",
     mapModalClose: "关闭",
+    mapZoomFit: "适中",
+    mapCenterPlayer: "🎯 主角",
+    mapCenterTarget: "🎯 目标",
     fastTeleportLabel: "快速传送（不询问）",
     fastTeleportDesc: "开启后可直接传送，且连点地图同一格两下即立刻传送",
     inBattleBadge: "战斗中",
@@ -589,6 +595,9 @@ const I18N: Record<Lang, Record<string, string>> = {
     mapEventAtPos: "Event",
     btnExpandMap: "🔍 Expand Map View",
     mapModalClose: "Close",
+    mapZoomFit: "Fit",
+    mapCenterPlayer: "🎯 Player",
+    mapCenterTarget: "🎯 Target",
     fastTeleportLabel: "Fast Teleport (No Prompt)",
     fastTeleportDesc: "Skip confirmation and double-tap the same map tile to teleport immediately",
     inBattleBadge: "In Battle",
@@ -896,6 +905,9 @@ function MapPreviewCanvas({
   data,
   maxWidth,
   maxHeight,
+  forcedTileSize,
+  scrollable,
+  scrollRef,
   playerX,
   playerY,
   targetX,
@@ -907,6 +919,9 @@ function MapPreviewCanvas({
   data: MapPreviewData;
   maxWidth: number;
   maxHeight: number;
+  forcedTileSize?: number;
+  scrollable?: boolean;
+  scrollRef?: React.RefObject<HTMLDivElement>;
   playerX?: number;
   playerY?: number;
   targetX: number;
@@ -916,11 +931,23 @@ function MapPreviewCanvas({
   onDoublePick?: (x: number, y: number) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const internalScrollRef = useRef<HTMLDivElement | null>(null);
+  const activeScrollRef = scrollRef || internalScrollRef;
   const lastTapRef = useRef<{ x: number; y: number; time: number }>({ x: -1, y: -1, time: 0 });
-  const tileSize = Math.max(
-    3,
+  const dragRef = useRef<{
+    active: boolean;
+    startX: number;
+    startY: number;
+    scrollLeft: number;
+    scrollTop: number;
+    moved: boolean;
+  }>({ active: false, startX: 0, startY: 0, scrollLeft: 0, scrollTop: 0, moved: false });
+
+  const autoTileSize = Math.max(
+    2,
     Math.min(20, Math.floor(Math.min(maxWidth / Math.max(1, data.width), maxHeight / Math.max(1, data.height))))
   );
+  const tileSize = forcedTileSize ? Math.max(2, Math.min(28, Math.round(forcedTileSize))) : autoTileSize;
   const canvasW = Math.max(1, data.width * tileSize);
   const canvasH = Math.max(1, data.height * tileSize);
 
@@ -1051,6 +1078,10 @@ function MapPreviewCanvas({
   }, [data, tileSize, canvasW, canvasH, playerX, playerY, targetX, targetY]);
 
   const handleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (dragRef.current.moved) {
+      dragRef.current.moved = false;
+      return;
+    }
     const canvas = canvasRef.current;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
@@ -1070,25 +1101,121 @@ function MapPreviewCanvas({
     }
   };
 
+  const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!scrollable || !activeScrollRef.current) return;
+    dragRef.current = {
+      active: true,
+      startX: e.clientX,
+      startY: e.clientY,
+      scrollLeft: activeScrollRef.current.scrollLeft,
+      scrollTop: activeScrollRef.current.scrollTop,
+      moved: false,
+    };
+  };
+
+  const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!scrollable || !dragRef.current.active || !activeScrollRef.current) return;
+    const dx = e.clientX - dragRef.current.startX;
+    const dy = e.clientY - dragRef.current.startY;
+    if (Math.abs(dx) > 6 || Math.abs(dy) > 6) {
+      dragRef.current.moved = true;
+      activeScrollRef.current.scrollLeft = dragRef.current.scrollLeft - dx;
+      activeScrollRef.current.scrollTop = dragRef.current.scrollTop - dy;
+    }
+  };
+
+  const handleMouseUp = () => {
+    dragRef.current.active = false;
+  };
+
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (!scrollable || e.touches.length === 0) return;
+    const t0 = e.touches[0];
+    dragRef.current = {
+      active: false,
+      startX: t0.clientX,
+      startY: t0.clientY,
+      scrollLeft: 0,
+      scrollTop: 0,
+      moved: false,
+    };
+  };
+
+  const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (!scrollable || e.touches.length === 0) return;
+    const t0 = e.touches[0];
+    if (Math.abs(t0.clientX - dragRef.current.startX) > 8 || Math.abs(t0.clientY - dragRef.current.startY) > 8) {
+      dragRef.current.moved = true;
+    }
+  };
+
   return (
     <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "5px", width: "100%" }}>
-      <div style={{ display: "flex", justifyContent: "center", width: "100%", overflow: "auto" }}>
-        <canvas
-          ref={canvasRef}
-          width={canvasW}
-          height={canvasH}
-          onClick={handleClick}
+      {scrollable ? (
+        <div
+          ref={activeScrollRef}
+          onMouseDown={handleMouseDown}
+          onMouseMove={handleMouseMove}
+          onMouseUp={handleMouseUp}
+          onMouseLeave={handleMouseUp}
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
           style={{
-            width: `${canvasW}px`,
-            height: `${canvasH}px`,
+            width: `${maxWidth}px`,
             maxWidth: "100%",
+            height: `${maxHeight}px`,
+            maxHeight: "56vh",
+            overflow: "auto",
             border: "1px solid #475569",
             borderRadius: "6px",
-            cursor: "crosshair",
-            imageRendering: "pixelated",
+            background: "#0f172a",
+            WebkitOverflowScrolling: "touch",
+            touchAction: "pan-x pan-y",
           }}
-        />
-      </div>
+        >
+          <div
+            style={{
+              minWidth: "100%",
+              minHeight: "100%",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <canvas
+              ref={canvasRef}
+              width={canvasW}
+              height={canvasH}
+              onClick={handleClick}
+              style={{
+                width: `${canvasW}px`,
+                height: `${canvasH}px`,
+                flexShrink: 0,
+                cursor: "crosshair",
+                imageRendering: "pixelated",
+              }}
+            />
+          </div>
+        </div>
+      ) : (
+        <div style={{ display: "flex", justifyContent: "center", width: "100%", overflow: "auto" }}>
+          <canvas
+            ref={canvasRef}
+            width={canvasW}
+            height={canvasH}
+            onClick={handleClick}
+            style={{
+              width: `${canvasW}px`,
+              height: `${canvasH}px`,
+              maxWidth: "100%",
+              border: "1px solid #475569",
+              borderRadius: "6px",
+              cursor: "crosshair",
+              imageRendering: "pixelated",
+            }}
+          />
+        </div>
+      )}
       {eventAtTarget && (
         <div style={{ fontSize: "11px", color: eventAtTarget.isTransfer ? "#38bdf8" : "#facc15", fontWeight: 600 }}>
           {legendLabels?.eventPrefix || "Event"} #{eventAtTarget.id}: {eventAtTarget.name || "(Unnamed)"} ({targetX}, {targetY})
@@ -1122,6 +1249,9 @@ function ExpandedMapModal({
   hint,
   teleportText,
   closeText,
+  fitText,
+  centerPlayerText,
+  centerTargetText,
   legendLabels,
   data,
   playerX,
@@ -1137,6 +1267,9 @@ function ExpandedMapModal({
   hint: string;
   teleportText: string;
   closeText: string;
+  fitText: string;
+  centerPlayerText: string;
+  centerTargetText: string;
   legendLabels: { floor: string; wall: string; door: string; event: string; player: string; target: string; eventPrefix: string };
   data: MapPreviewData;
   playerX?: number;
@@ -1148,8 +1281,47 @@ function ExpandedMapModal({
   onTeleport: (x: number, y: number) => void;
   closeModal?: () => void;
 }) {
+  const VIEWPORT_W = 860;
+  const VIEWPORT_H = 420;
+  const fitTileSize = Math.max(
+    2,
+    Math.min(20, Math.floor(Math.min(VIEWPORT_W / Math.max(1, data.width), VIEWPORT_H / Math.max(1, data.height))))
+  );
   const [selX, setSelX] = useState(initialX);
   const [selY, setSelY] = useState(initialY);
+  const [tileSize, setTileSize] = useState(fitTileSize);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  const centerOnTile = useCallback((tx: number, ty: number, ts: number) => {
+    requestAnimationFrame(() => {
+      const el = scrollRef.current;
+      if (!el) return;
+      const targetLeft = Math.max(0, tx * ts + ts / 2 - el.clientWidth / 2);
+      const targetTop = Math.max(0, ty * ts + ts / 2 - el.clientHeight / 2);
+      el.scrollLeft = targetLeft;
+      el.scrollTop = targetTop;
+    });
+  }, []);
+
+  const applyZoom = (nextTs: number) => {
+    const clamped = Math.max(fitTileSize, Math.min(28, nextTs));
+    if (clamped === tileSize) return;
+    const el = scrollRef.current;
+    let focusX = playerX !== undefined ? playerX : selX;
+    let focusY = playerY !== undefined ? playerY : selY;
+    if (el && tileSize > fitTileSize) {
+      focusX = (el.scrollLeft + el.clientWidth / 2) / tileSize;
+      focusY = (el.scrollTop + el.clientHeight / 2) / tileSize;
+    }
+    setTileSize(clamped);
+    if (clamped > fitTileSize) {
+      centerOnTile(focusX, focusY, clamped);
+    }
+  };
+
+  const hasPlayer = playerX !== undefined && playerY !== undefined;
+  const zoomPct = Math.round((tileSize / Math.max(1, fitTileSize)) * 100);
+
   return (
     <ConfirmModal
       strTitle={`${title} (#${data.id} · ${data.width}x${data.height})`}
@@ -1164,14 +1336,65 @@ function ExpandedMapModal({
         if (closeModal) closeModal();
       }}
     >
-      <div style={{ display: "flex", flexDirection: "column", gap: "8px", alignItems: "center" }}>
-        <div style={{ fontSize: "12px", color: "#ccc" }}>
-          ({selX}, {selY}) — {hint}
+      <div style={{ display: "flex", flexDirection: "column", gap: "6px", alignItems: "center", width: "100%" }}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "8px",
+            width: "100%",
+            flexWrap: "wrap",
+          }}
+        >
+          <div style={{ fontSize: "12px", color: "#ccc" }}>
+            ({selX}, {selY}) — {hint}
+          </div>
+          <Focusable
+            style={{ display: "flex", gap: "6px", alignItems: "center" }}
+            flow-children="horizontal"
+          >
+            <DialogButton
+              style={{ minWidth: "36px", width: "36px", padding: "4px 0", fontSize: "14px", fontWeight: 700 }}
+              disabled={tileSize <= fitTileSize}
+              onClick={() =>
+                applyZoom(tileSize <= 10 ? tileSize - 2 : Math.round(tileSize / 1.35))
+              }
+            >
+              －
+            </DialogButton>
+            <DialogButton
+              style={{ minWidth: "74px", padding: "4px 8px", fontSize: "11px" }}
+              onClick={() => applyZoom(fitTileSize)}
+            >
+              {fitText} ({zoomPct}%)
+            </DialogButton>
+            <DialogButton
+              style={{ minWidth: "36px", width: "36px", padding: "4px 0", fontSize: "14px", fontWeight: 700 }}
+              disabled={tileSize >= 28}
+              onClick={() =>
+                applyZoom(Math.max(tileSize + 3, Math.round(tileSize * 1.4)))
+              }
+            >
+              ＋
+            </DialogButton>
+            <DialogButton
+              style={{ minWidth: "68px", padding: "4px 8px", fontSize: "11px" }}
+              onClick={() =>
+                centerOnTile(hasPlayer ? (playerX as number) : selX, hasPlayer ? (playerY as number) : selY, tileSize)
+              }
+            >
+              {hasPlayer ? centerPlayerText : centerTargetText}
+            </DialogButton>
+          </Focusable>
         </div>
         <MapPreviewCanvas
           data={data}
-          maxWidth={560}
-          maxHeight={340}
+          maxWidth={VIEWPORT_W}
+          maxHeight={VIEWPORT_H}
+          forcedTileSize={tileSize}
+          scrollable={true}
+          scrollRef={scrollRef}
           playerX={playerX}
           playerY={playerY}
           targetX={selX}
@@ -2990,6 +3213,9 @@ function Content() {
                             hint={t.mapPreviewHint}
                             teleportText={t.teleportBtn}
                             closeText={t.mapModalClose}
+                            fitText={t.mapZoomFit}
+                            centerPlayerText={t.mapCenterPlayer}
+                            centerTargetText={t.mapCenterTarget}
                             legendLabels={mapLegendLabels}
                             data={mapPreview}
                             playerX={status.mapId === mapPreview.id ? status.x : undefined}
