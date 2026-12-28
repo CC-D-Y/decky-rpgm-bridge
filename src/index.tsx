@@ -1211,9 +1211,9 @@ function Content() {
     );
   };
 
-  const hideBaseField = (key: string) => {
+  const setBaseFieldHidden = (key: string, hidden: boolean) => {
     updateCurrentLayout((prev) =>
-      prev.map((f) => (f.kind === "base" && f.key === key ? { ...f, hidden: true } : f))
+      prev.map((f) => (f.kind === "base" && f.key === key ? { ...f, hidden } : f))
     );
   };
 
@@ -1711,10 +1711,9 @@ function Content() {
                     padding: "4px 0",
                   }}
                 >
-                  {currentLayout
-                    .filter((f) => !f.hidden)
-                    .map((field) => {
+                  {(editLayoutMode ? currentLayout : currentLayout.filter((f) => !f.hidden)).map((field) => {
                       const isBase = field.kind === "base";
+                      const isHidden = Boolean(field.hidden);
                       const baseKey = field.key as BaseFieldKey;
                       const vid = isBase ? 0 : Number(field.key);
                       const foundVar = isBase ? null : variablesList.find((v) => v.id === vid);
@@ -1736,12 +1735,13 @@ function Content() {
                             display: "flex",
                             flexDirection: "column",
                             gap: "3px",
+                            opacity: isHidden ? 0.55 : 1,
                           }}
                         >
                           <div
                             style={{
                               fontSize: "11px",
-                              color: isBase ? "#ccc" : "#80d4ff",
+                              color: isHidden ? "#888" : isBase ? "#ccc" : "#80d4ff",
                               fontWeight: 600,
                               overflow: "hidden",
                               textOverflow: "ellipsis",
@@ -1752,49 +1752,65 @@ function Content() {
                           </div>
 
                           {editLayoutMode ? (
-                            <>
-                              <TextField
-                                value={field.alias ?? ""}
-                                onChange={(e) => setLayoutFieldAlias(field.kind, field.key, e.target.value)}
-                              />
-                              <Focusable
+                            isHidden ? (
+                              <DialogButton
                                 style={{
-                                  display: "grid",
-                                  gridTemplateColumns: "1fr 1fr 1fr",
-                                  gap: "3px",
-                                  width: "100%",
+                                  minWidth: 0,
+                                  padding: "4px 0",
+                                  fontSize: "13px",
+                                  fontWeight: 700,
+                                  color: "#5ce65c",
+                                  height: "32px",
                                 }}
-                                flow-children="horizontal"
+                                onClick={() => setBaseFieldHidden(field.key, false)}
                               >
-                                <DialogButton
-                                  style={{ minWidth: 0, padding: "2px 0", fontSize: "11px", height: "24px" }}
-                                  onClick={() => moveLayoutField(field.kind, field.key, -1)}
-                                >
-                                  ↑
-                                </DialogButton>
-                                <DialogButton
-                                  style={{ minWidth: 0, padding: "2px 0", fontSize: "11px", height: "24px" }}
-                                  onClick={() => moveLayoutField(field.kind, field.key, 1)}
-                                >
-                                  ↓
-                                </DialogButton>
-                                <DialogButton
+                                ＋
+                              </DialogButton>
+                            ) : (
+                              <>
+                                <TextField
+                                  value={field.alias ?? ""}
+                                  onChange={(e) => setLayoutFieldAlias(field.kind, field.key, e.target.value)}
+                                />
+                                <Focusable
                                   style={{
-                                    minWidth: 0,
-                                    padding: "2px 0",
-                                    fontSize: "11px",
-                                    height: "24px",
-                                    color: isBase ? "#f5c542" : "#ff7875",
+                                    display: "grid",
+                                    gridTemplateColumns: "1fr 1fr 1fr",
+                                    gap: "3px",
+                                    width: "100%",
                                   }}
-                                  onClick={() => {
-                                    if (isBase) hideBaseField(field.key);
-                                    else removePinnedVar(vid);
-                                  }}
+                                  flow-children="horizontal"
                                 >
-                                  ✕
-                                </DialogButton>
-                              </Focusable>
-                            </>
+                                  <DialogButton
+                                    style={{ minWidth: 0, padding: "2px 0", fontSize: "11px", height: "24px" }}
+                                    onClick={() => moveLayoutField(field.kind, field.key, -1)}
+                                  >
+                                    ↑
+                                  </DialogButton>
+                                  <DialogButton
+                                    style={{ minWidth: 0, padding: "2px 0", fontSize: "11px", height: "24px" }}
+                                    onClick={() => moveLayoutField(field.kind, field.key, 1)}
+                                  >
+                                    ↓
+                                  </DialogButton>
+                                  <DialogButton
+                                    style={{
+                                      minWidth: 0,
+                                      padding: "2px 0",
+                                      fontSize: "11px",
+                                      height: "24px",
+                                      color: isBase ? "#f5c542" : "#ff7875",
+                                    }}
+                                    onClick={() => {
+                                      if (isBase) setBaseFieldHidden(field.key, true);
+                                      else removePinnedVar(vid);
+                                    }}
+                                  >
+                                    ✕
+                                  </DialogButton>
+                                </Focusable>
+                              </>
+                            )
                           ) : (
                             <TextField
                               value={valueStr}
