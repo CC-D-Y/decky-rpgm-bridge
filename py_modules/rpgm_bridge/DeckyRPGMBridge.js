@@ -19,7 +19,7 @@
 
     const PORT = 45910;
     const HOST = "127.0.0.1";
-    const BRIDGE_VERSION = "1.2.4";
+    const BRIDGE_VERSION = "1.2.6";
 
     const state = {
         godMode: false,
@@ -415,6 +415,14 @@
                         }
                     }
                 });
+                if (payload.hp !== undefined && Number.isFinite(Number(payload.hp))) {
+                    const targetHp = Math.max(1, Math.min(actor.mhp, Math.trunc(Number(payload.hp))));
+                    if (typeof actor.setHp === "function") actor.setHp(targetHp);
+                }
+                if (payload.mp !== undefined && Number.isFinite(Number(payload.mp))) {
+                    const targetMp = Math.max(0, Math.min(actor.mmp, Math.trunc(Number(payload.mp))));
+                    if (typeof actor.setMp === "function") actor.setMp(targetMp);
+                }
                 actor.refresh();
                 return { ok: true };
             }

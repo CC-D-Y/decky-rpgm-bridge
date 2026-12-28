@@ -5,6 +5,7 @@ import {
   DialogButton,
   DropdownItem,
   Focusable,
+  GamepadButton,
   PanelSection,
   PanelSectionRow,
   SliderField,
@@ -23,7 +24,42 @@ type ItemCategory = "items" | "weapons" | "armors";
 
 const STORAGE_LANG_KEY = "decky_rpgm_bridge_lang";
 const STORAGE_PINNED_VARS_KEY = "decky_rpgm_bridge_pinned_vars_v1";
-const EXPECTED_BRIDGE_VERSION = "1.2.4";
+const EXPECTED_BRIDGE_VERSION = "1.2.6";
+
+// Lightweight Trad / Simp / Japanese Kanji equivalence table for cross-script search
+const KANJI_GROUPS = [
+  "氣气気", "體体", "經经経", "驗验験", "劍剑剣", "藥药薬", "戰战戦",
+  "數数", "點点", "寶宝", "學学", "廣广広", "轉转転", "覺觉覚",
+  "國国", "圖图図", "變变変", "實实実", "滿满満", "當当", "現现",
+  "殘残", "鐵铁鉄", "銀银", "錢钱銭", "買买", "賣卖売", "強强",
+  "雙双", "聲声", "愛爱", "親亲", "戀恋", "選选", "擇择択", "關关関",
+  "開开", "門门", "頭头", "髮发髪", "顏颜顔", "繪绘絵", "畫画",
+  "裝装", "備备", "術术", "擊击撃", "禦御", "會会", "機机", "時时",
+  "間间", "場场", "階阶", "級级", "種种", "類类", "屬属", "態态",
+  "條条", "紅红", "藍蓝", "綠绿緑", "黑黒", "黃黄", "龍龙竜",
+  "獸兽獣", "惡恶悪", "靈灵霊", "聖圣", "書书", "紙纸", "鑰钥",
+  "證证証", "許许", "願愿", "謝谢", "禮礼", "優优", "廢废廃", "棄弃",
+  "護护", "總总総", "萬万", "與与", "無无", "歸归帰", "離离", "難难",
+  "單单単", "獨独", "擊击", "殺杀", "傷伤", "療疗", "回復", "對对対",
+];
+
+const KANJI_NORM_MAP: Record<string, string> = {};
+KANJI_GROUPS.forEach((group) => {
+  const canonical = group[0];
+  for (let i = 1; i < group.length; i++) {
+    KANJI_NORM_MAP[group[i]] = canonical;
+  }
+});
+
+function normalizeSearchText(input: string): string {
+  const nfkc = input.normalize("NFKC").toLowerCase();
+  let out = "";
+  for (let i = 0; i < nfkc.length; i++) {
+    const ch = nfkc[i];
+    out += KANJI_NORM_MAP[ch] || ch;
+  }
+  return out;
+}
 
 type PinnedVarsMap = Record<string, Record<string, number[]>>;
 
@@ -112,7 +148,9 @@ const I18N: Record<Lang, Record<string, string>> = {
     selectActor: "選擇角色",
     level: "等級 (Lv)",
     exp: "經驗值 (EXP)",
+    hp: "當前 HP",
     mhp: "最大 HP",
+    mp: "當前 MP",
     mmp: "最大 MP",
     atk: "攻擊 (ATK)",
     def: "防禦 (DEF)",
@@ -120,8 +158,9 @@ const I18N: Record<Lang, Record<string, string>> = {
     mdf: "魔防 (MDF)",
     agi: "敏捷 (AGI)",
     luk: "幸運 (LUK)",
-    applyActor: "套用角色數值",
+    applyActor: "套用全部角色數值（輸入完離開即自動套用）",
     actorUpdated: "已更新角色數值",
+    btnClear: "清除搜尋",
     secActorCustomProps: "角色自動偵測的額外屬性",
     applyProp: "套用",
     propUpdated: "已更新自訂屬性",
@@ -148,6 +187,9 @@ const I18N: Record<Lang, Record<string, string>> = {
     noItemsMatch: "找不到符合的項目",
     itemsShownHint: "僅顯示前 25 筆，請輸入關鍵字縮小範圍",
     giveAll10: "一鍵當前分類全部 +10",
+    btnCustomQty: "自訂",
+    customQtyTitle: "設定道具數量",
+    customQtyLabel: "目標持有數量（輸入 0 可清空）",
     // Adv
     secTeleport: "地圖傳送",
     loadMaps: "讀取地圖清單",
@@ -268,7 +310,9 @@ const I18N: Record<Lang, Record<string, string>> = {
     selectActor: "选择角色",
     level: "等级 (Lv)",
     exp: "经验值 (EXP)",
+    hp: "当前 HP",
     mhp: "最大 HP",
+    mp: "当前 MP",
     mmp: "最大 MP",
     atk: "攻击 (ATK)",
     def: "防御 (DEF)",
@@ -276,8 +320,9 @@ const I18N: Record<Lang, Record<string, string>> = {
     mdf: "魔防 (MDF)",
     agi: "敏捷 (AGI)",
     luk: "幸运 (LUK)",
-    applyActor: "应用角色数值",
+    applyActor: "应用全部角色数值（输入完离开即自动应用）",
     actorUpdated: "已更新角色数值",
+    btnClear: "清除搜索",
     secActorCustomProps: "角色自动检测的额外属性",
     applyProp: "应用",
     propUpdated: "已更新自定义属性",
@@ -303,6 +348,9 @@ const I18N: Record<Lang, Record<string, string>> = {
     noItemsMatch: "找不到符合的项目",
     itemsShownHint: "仅显示前 25 条，请输入关键字缩小范围",
     giveAll10: "一键当前分类全部 +10",
+    btnCustomQty: "自定义",
+    customQtyTitle: "设置道具数量",
+    customQtyLabel: "目标持有数量（输入 0 可清空）",
     secTeleport: "地图传送",
     loadMaps: "读取地图列表",
     selectMap: "选择目标地图",
@@ -419,7 +467,9 @@ const I18N: Record<Lang, Record<string, string>> = {
     selectActor: "Select Actor",
     level: "Level",
     exp: "EXP",
+    hp: "Current HP",
     mhp: "Max HP",
+    mp: "Current MP",
     mmp: "Max MP",
     atk: "ATK",
     def: "DEF",
@@ -427,8 +477,9 @@ const I18N: Record<Lang, Record<string, string>> = {
     mdf: "MDF",
     agi: "AGI",
     luk: "LUK",
-    applyActor: "Apply Actor Stats",
+    applyActor: "Apply All Stats (auto-applies on blur)",
     actorUpdated: "Actor stats updated",
+    btnClear: "Clear",
     secActorCustomProps: "Detected Extra Actor Properties",
     applyProp: "Apply",
     propUpdated: "Custom property updated",
@@ -454,6 +505,9 @@ const I18N: Record<Lang, Record<string, string>> = {
     noItemsMatch: "No matching items found",
     itemsShownHint: "Showing first 25 results. Type a keyword to narrow down.",
     giveAll10: "Add +10 to ALL in Category",
+    btnCustomQty: "Set",
+    customQtyTitle: "Set Item Quantity",
+    customQtyLabel: "Target quantity (0 to clear)",
     secTeleport: "Map Teleport",
     loadMaps: "Load Map List",
     selectMap: "Target Map",
@@ -612,6 +666,48 @@ const getBridgeStatus = callable<[], BridgeStatus>("bridge_status");
 const bridgeGet = callable<[endpoint: string], Record<string, unknown>>("bridge_get");
 const sendBridgeAction = callable<[payload: Record<string, unknown>], Record<string, unknown>>("bridge_action");
 
+function CustomItemQtyModal({
+  title,
+  label,
+  itemName,
+  initialQty,
+  okText,
+  cancelText,
+  onConfirm,
+  closeModal,
+}: {
+  title: string;
+  label: string;
+  itemName: string;
+  initialQty: number;
+  okText: string;
+  cancelText: string;
+  onConfirm: (targetQty: number) => void;
+  closeModal?: () => void;
+}) {
+  const [val, setVal] = useState(String(initialQty));
+  return (
+    <ConfirmModal
+      strTitle={`${title}: ${itemName}`}
+      strOKButtonText={okText}
+      strCancelButtonText={cancelText}
+      closeModal={closeModal}
+      onOK={() => {
+        const parsed = Math.max(0, Math.trunc(Number(val || 0)));
+        if (Number.isFinite(parsed)) {
+          onConfirm(parsed);
+        }
+      }}
+    >
+      <TextField
+        label={label}
+        value={val}
+        onChange={(e) => setVal(e.target.value)}
+      />
+    </ConfirmModal>
+  );
+}
+
 function Content() {
   const [langSetting, setLangSetting] = useState<LangSetting>(getInitialLangSetting);
   const [tab, setTab] = useState<TabKey>("quick");
@@ -632,7 +728,9 @@ function Content() {
   const [actorForm, setActorForm] = useState({
     level: "",
     exp: "",
+    hp: "",
     mhp: "",
+    mp: "",
     mmp: "",
     atk: "",
     def: "",
@@ -740,7 +838,9 @@ function Content() {
         setActorForm({
           level: String(target.level),
           exp: String(target.exp),
+          hp: String(target.hp),
           mhp: String(target.mhp),
+          mp: String(target.mp),
           mmp: String(target.mmp),
           atk: String(target.atk),
           def: String(target.def),
@@ -924,7 +1024,9 @@ function Content() {
       setActorForm({
         level: String(target.level),
         exp: String(target.exp),
+        hp: String(target.hp),
         mhp: String(target.mhp),
+        mp: String(target.mp),
         mmp: String(target.mmp),
         atk: String(target.atk),
         def: String(target.def),
@@ -974,26 +1076,59 @@ function Content() {
   };
 
   const filteredPinCandidates = useMemo(() => {
-    const kw = pinSearch.trim().toLowerCase();
+    const kw = normalizeSearchText(pinSearch.trim());
     return variablesList.filter((v) => {
       if (currentPinnedIds.includes(v.id)) return false;
       if (!kw) return true;
-      return v.name.toLowerCase().includes(kw) || String(v.id) === kw;
+      return normalizeSearchText(v.name).includes(kw) || String(v.id) === pinSearch.trim();
     });
   }, [variablesList, pinSearch, currentPinnedIds]);
 
   const filteredItems = useMemo(() => {
-    const kw = itemSearch.trim().toLowerCase();
-    const list = kw ? catalog.filter((it) => it.name.toLowerCase().includes(kw) || String(it.id) === kw) : catalog;
+    const kw = normalizeSearchText(itemSearch.trim());
+    const list = kw
+      ? catalog.filter((it) => normalizeSearchText(it.name).includes(kw) || String(it.id) === itemSearch.trim())
+      : catalog;
     return list;
   }, [catalog, itemSearch]);
 
   const filteredVars = useMemo(() => {
-    const kw = varSearch.trim().toLowerCase();
+    const kw = normalizeSearchText(varSearch.trim());
     return kw
-      ? variablesList.filter((v) => v.name.toLowerCase().includes(kw) || String(v.id) === kw)
+      ? variablesList.filter((v) => normalizeSearchText(v.name).includes(kw) || String(v.id) === varSearch.trim())
       : variablesList;
   }, [variablesList, varSearch]);
+
+  type ActorFieldKey = "level" | "exp" | "hp" | "mhp" | "mp" | "mmp" | "atk" | "def" | "mat" | "mdf" | "agi" | "luk";
+
+  const commitActorField = async (field: ActorFieldKey) => {
+    if (!currentActor) return;
+    const raw = actorForm[field].trim();
+    const original = currentActor[field];
+    if (raw === "" || !/^-?\d+$/.test(raw)) {
+      // Safeguard: restore original value if cleared or invalid
+      setActorForm((prev) => ({ ...prev, [field]: String(original) }));
+      return;
+    }
+    let parsed = Math.trunc(Number(raw));
+    const minVal = field === "exp" || field === "mp" ? 0 : 1;
+    if (parsed < minVal) parsed = minVal;
+    if (parsed === original) {
+      if (raw !== String(original)) {
+        setActorForm((prev) => ({ ...prev, [field]: String(original) }));
+      }
+      return;
+    }
+    const res = await runAction(
+      { type: "edit_actor", id: currentActor.id, [field]: parsed },
+      `${currentActor.name} ${field.toUpperCase()} -> ${parsed}`
+    );
+    if (res.ok) {
+      await loadParty();
+    } else {
+      setActorForm((prev) => ({ ...prev, [field]: String(original) }));
+    }
+  };
 
   const handleUpdateBridge = async (game: GameEntry) => {
     const res = await injectGame(game.path);
@@ -1019,8 +1154,21 @@ function Content() {
     { key: "manage", label: t.tabManage },
   ];
 
+  const handleGamepadTabSwitch = (evt: any) => {
+    const btn = evt && evt.detail ? evt.detail.button : undefined;
+    if (btn !== GamepadButton.BUMPER_LEFT && btn !== GamepadButton.BUMPER_RIGHT) return;
+    const keys: TabKey[] = ["quick", "party", "items", "adv", "manage"];
+    const idx = keys.indexOf(tab);
+    const nextIdx =
+      btn === GamepadButton.BUMPER_RIGHT
+        ? (idx + 1) % keys.length
+        : (idx - 1 + keys.length) % keys.length;
+    setTab(keys[nextIdx]);
+    if (typeof evt.stopPropagation === "function") evt.stopPropagation();
+  };
+
   return (
-    <>
+    <Focusable onButtonDown={handleGamepadTabSwitch}>
       {/* 固定頂部：連線狀態 + 重啟提醒 + 五大分頁切換 */}
       <PanelSection>
         <PanelSectionRow>
@@ -1312,76 +1460,6 @@ function Content() {
                 />
               </PanelSectionRow>
               <PanelSectionRow>
-                <TextField
-                  label={t.level}
-                  value={actorForm.level}
-                  onChange={(e) => setActorForm({ ...actorForm, level: e.target.value })}
-                />
-              </PanelSectionRow>
-              <PanelSectionRow>
-                <TextField
-                  label={t.exp}
-                  value={actorForm.exp}
-                  onChange={(e) => setActorForm({ ...actorForm, exp: e.target.value })}
-                />
-              </PanelSectionRow>
-              <PanelSectionRow>
-                <TextField
-                  label={t.mhp}
-                  value={actorForm.mhp}
-                  onChange={(e) => setActorForm({ ...actorForm, mhp: e.target.value })}
-                />
-              </PanelSectionRow>
-              <PanelSectionRow>
-                <TextField
-                  label={t.mmp}
-                  value={actorForm.mmp}
-                  onChange={(e) => setActorForm({ ...actorForm, mmp: e.target.value })}
-                />
-              </PanelSectionRow>
-              <PanelSectionRow>
-                <TextField
-                  label={t.atk}
-                  value={actorForm.atk}
-                  onChange={(e) => setActorForm({ ...actorForm, atk: e.target.value })}
-                />
-              </PanelSectionRow>
-              <PanelSectionRow>
-                <TextField
-                  label={t.def}
-                  value={actorForm.def}
-                  onChange={(e) => setActorForm({ ...actorForm, def: e.target.value })}
-                />
-              </PanelSectionRow>
-              <PanelSectionRow>
-                <TextField
-                  label={t.mat}
-                  value={actorForm.mat}
-                  onChange={(e) => setActorForm({ ...actorForm, mat: e.target.value })}
-                />
-              </PanelSectionRow>
-              <PanelSectionRow>
-                <TextField
-                  label={t.mdf}
-                  value={actorForm.mdf}
-                  onChange={(e) => setActorForm({ ...actorForm, mdf: e.target.value })}
-                />
-              </PanelSectionRow>
-              <PanelSectionRow>
-                <TextField
-                  label={t.agi}
-                  value={actorForm.agi}
-                  onChange={(e) => setActorForm({ ...actorForm, agi: e.target.value })}
-                />
-              </PanelSectionRow>
-              <PanelSectionRow>
-                <TextField
-                  label={t.luk}
-                  value={actorForm.luk}
-                  onChange={(e) => setActorForm({ ...actorForm, luk: e.target.value })}
-                />
-              </PanelSectionRow>
-              <PanelSectionRow>
                 <ButtonItem
                   layout="below"
                   onClick={async () => {
@@ -1391,7 +1469,9 @@ function Content() {
                         id: selectedActorId,
                         level: Number(actorForm.level),
                         exp: Number(actorForm.exp),
+                        hp: Number(actorForm.hp),
                         mhp: Number(actorForm.mhp),
+                        mp: Number(actorForm.mp),
                         mmp: Number(actorForm.mmp),
                         atk: Number(actorForm.atk),
                         def: Number(actorForm.def),
@@ -1408,6 +1488,36 @@ function Content() {
                   {t.applyActor}
                 </ButtonItem>
               </PanelSectionRow>
+              {(
+                [
+                  ["level", t.level],
+                  ["exp", t.exp],
+                  ["hp", t.hp],
+                  ["mhp", t.mhp],
+                  ["mp", t.mp],
+                  ["mmp", t.mmp],
+                  ["atk", t.atk],
+                  ["def", t.def],
+                  ["mat", t.mat],
+                  ["mdf", t.mdf],
+                  ["agi", t.agi],
+                  ["luk", t.luk],
+                ] as [ActorFieldKey, string][]
+              ).map(([fieldKey, label]) => (
+                <PanelSectionRow key={`af-${fieldKey}`}>
+                  <TextField
+                    label={label}
+                    value={actorForm[fieldKey]}
+                    onChange={(e) => setActorForm({ ...actorForm, [fieldKey]: e.target.value })}
+                    onBlur={() => commitActorField(fieldKey)}
+                    onKeyDown={(e: any) => {
+                      if (e && e.key === "Enter") {
+                        commitActorField(fieldKey);
+                      }
+                    }}
+                  />
+                </PanelSectionRow>
+              ))}
             </>
           )}
         </PanelSection>
@@ -1510,6 +1620,20 @@ function Content() {
             />
           </PanelSectionRow>
 
+          {pinSearch !== "" && (
+            <PanelSectionRow>
+              <ButtonItem
+                layout="below"
+                onClick={() => {
+                  setPinSearch("");
+                  setValueSearchResults(null);
+                }}
+              >
+                {t.btnClear}
+              </ButtonItem>
+            </PanelSectionRow>
+          )}
+
           {pinSearch.trim() !== "" && (
             <PanelSectionRow>
               <ButtonItem
@@ -1609,6 +1733,14 @@ function Content() {
             />
           </PanelSectionRow>
 
+          {itemSearch !== "" && (
+            <PanelSectionRow>
+              <ButtonItem layout="below" onClick={() => setItemSearch("")}>
+                {t.btnClear}
+              </ButtonItem>
+            </PanelSectionRow>
+          )}
+
           <PanelSectionRow>
             <ButtonItem
               layout="below"
@@ -1644,24 +1776,49 @@ function Content() {
                       #{item.id} {item.name} ({t.owned}: {item.qty})
                     </div>
                     <Focusable
-                      style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "4px", width: "100%" }}
+                      style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "4px", width: "100%" }}
                       flow-children="horizontal"
                     >
-                      {[1, 10, 99].map((amt) => (
+                      {[-1, 1, 10].map((amt) => (
                         <DialogButton
                           key={amt}
                           style={{ minWidth: 0, padding: "4px 2px", fontSize: "11px" }}
                           onClick={async () => {
                             const res = await runAction(
                               { type: "gain_item", category: itemCategory, id: item.id, amount: amt },
-                              `${item.name} +${amt}`
+                              `${item.name} ${amt > 0 ? `+${amt}` : amt}`
                             );
                             if (res.ok) await loadCatalog(itemCategory);
                           }}
                         >
-                          +{amt}
+                          {amt > 0 ? `+${amt}` : String(amt)}
                         </DialogButton>
                       ))}
+                      <DialogButton
+                        style={{ minWidth: 0, padding: "4px 2px", fontSize: "11px" }}
+                        onClick={() => {
+                          showModal(
+                            <CustomItemQtyModal
+                              title={t.customQtyTitle}
+                              label={t.customQtyLabel}
+                              itemName={item.name}
+                              initialQty={item.qty}
+                              okText={t.confirmOk}
+                              cancelText={t.confirmCancel}
+                              onConfirm={async (targetQty) => {
+                                const delta = targetQty - item.qty;
+                                const res = await runAction(
+                                  { type: "gain_item", category: itemCategory, id: item.id, amount: delta },
+                                  `${item.name} -> ${targetQty}`
+                                );
+                                if (res.ok) await loadCatalog(itemCategory);
+                              }}
+                            />
+                          );
+                        }}
+                      >
+                        {t.btnCustomQty}
+                      </DialogButton>
                     </Focusable>
                   </div>
                 </PanelSectionRow>
@@ -1738,6 +1895,13 @@ function Content() {
                 onChange={(e) => setScanExactVal(e.target.value)}
               />
             </PanelSectionRow>
+            {scanExactVal !== "" && (
+              <PanelSectionRow>
+                <ButtonItem layout="below" onClick={() => setScanExactVal("")}>
+                  {t.btnClear}
+                </ButtonItem>
+              </PanelSectionRow>
+            )}
             <PanelSectionRow>
               <ButtonItem
                 layout="below"
@@ -1957,6 +2121,19 @@ function Content() {
                 }}
               />
             </PanelSectionRow>
+            {varSearch !== "" && (
+              <PanelSectionRow>
+                <ButtonItem
+                  layout="below"
+                  onClick={() => {
+                    setVarSearch("");
+                    setValueSearchResults(null);
+                  }}
+                >
+                  {t.btnClear}
+                </ButtonItem>
+              </PanelSectionRow>
+            )}
             {varSearch.trim() !== "" && (
               <PanelSectionRow>
                 <ButtonItem layout="below" onClick={() => searchVariablesByValue(varSearch)}>
@@ -2115,7 +2292,7 @@ function Content() {
           </PanelSection>
         </>
       )}
-    </>
+    </Focusable>
   );
 }
 
