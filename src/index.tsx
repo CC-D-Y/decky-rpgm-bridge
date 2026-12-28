@@ -6,6 +6,7 @@ import {
   DropdownItem,
   Focusable,
   GamepadButton,
+  ModalRoot,
   PanelSection,
   PanelSectionRow,
   Router,
@@ -908,6 +909,7 @@ function MapPreviewCanvas({
   forcedTileSize,
   scrollable,
   scrollRef,
+  onPinchZoom,
   playerX,
   playerY,
   targetX,
@@ -922,6 +924,7 @@ function MapPreviewCanvas({
   forcedTileSize?: number;
   scrollable?: boolean;
   scrollRef?: React.RefObject<HTMLDivElement>;
+  onPinchZoom?: (nextTileSize: number, focusTileX: number, focusTileY: number) => void;
   playerX?: number;
   playerY?: number;
   targetX: number;
@@ -942,14 +945,83 @@ function MapPreviewCanvas({
     scrollTop: number;
     moved: boolean;
   }>({ active: false, startX: 0, startY: 0, scrollLeft: 0, scrollTop: 0, moved: false });
+  const pinchRef = useRef<{
+    active: boolean;
+    startDist: number;
+    startTileSize: number;
+    focusTileX: number;
+    focusTileY: number;
+  }>({ active: false, startDist: 0, startTileSize: 4, focusTileX: 0, focusTileY: 0 });
+  const tileSizeRef = useRef<number>(4);
+  const onPinchZoomRef = useRef(onPinchZoom);
+  onPinchZoomRef.current = onPinchZoom;
 
   const autoTileSize = Math.max(
     2,
     Math.min(20, Math.floor(Math.min(maxWidth / Math.max(1, data.width), maxHeight / Math.max(1, data.height))))
   );
   const tileSize = forcedTileSize ? Math.max(2, Math.min(28, Math.round(forcedTileSize))) : autoTileSize;
+  tileSizeRef.current = tileSize;
   const canvasW = Math.max(1, data.width * tileSize);
   const canvasH = Math.max(1, data.height * tileSize);
+
+  useEffect(() => {
+    if (!scrollable) return;
+    const el = activeScrollRef.current;
+    if (!el) return;
+
+    const getTouchDist = (t0: Touch, t1: Touch) =>
+      Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2 && onPinchZoomRef.current) {
+        const t0 = e.touches[0];
+        const t1 = e.touches[1];
+        const dist = getTouchDist(t0, t1);
+        const rect = el.getBoundingClientRect();
+        const midX = (t0.clientX + t1.clientX) / 2 - rect.left;
+        const midY = (t0.clientY + t1.clientY) / 2 - rect.top;
+        const curTs = Math.max(1, tileSizeRef.current);
+        pinchRef.current = {
+          active: true,
+          startDist: Math.max(10, dist),
+          startTileSize: curTs,
+          focusTileX: (el.scrollLeft + midX - 8) / curTs,
+          focusTileY: (el.scrollTop + midY - 8) / curTs,
+        };
+        dragRef.current.moved = true;
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length === 2 && pinchRef.current.active && onPinchZoomRef.current) {
+        e.preventDefault();
+        const dist = getTouchDist(e.touches[0], e.touches[1]);
+        const scale = dist / pinchRef.current.startDist;
+        const nextTs = Math.round(pinchRef.current.startTileSize * scale);
+        onPinchZoomRef.current(nextTs, pinchRef.current.focusTileX, pinchRef.current.focusTileY);
+        dragRef.current.moved = true;
+      }
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2 && pinchRef.current.active) {
+        pinchRef.current.active = false;
+        dragRef.current.moved = true;
+      }
+    };
+
+    el.addEventListener("touchstart", onTouchStart, { passive: true });
+    el.addEventListener("touchmove", onTouchMove, { passive: false });
+    el.addEventListener("touchend", onTouchEnd, { passive: true });
+    el.addEventListener("touchcancel", onTouchEnd, { passive: true });
+    return () => {
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchmove", onTouchMove);
+      el.removeEventListener("touchend", onTouchEnd);
+      el.removeEventListener("touchcancel", onTouchEnd);
+    };
+  }, [scrollable, activeScrollRef]);
 
   const eventAtTarget = useMemo(
     () => data.events.find((ev) => ev.x === targetX && ev.y === targetY),
@@ -1164,7 +1236,7 @@ function MapPreviewCanvas({
             width: `${maxWidth}px`,
             maxWidth: "100%",
             height: `${maxHeight}px`,
-            maxHeight: "56vh",
+            maxHeight: "68vh",
             overflow: "auto",
             border: "1px solid #475569",
             borderRadius: "6px",
@@ -1284,8 +1356,8 @@ function ExpandedMapModal({
   onTeleport: (x: number, y: number) => void;
   closeModal?: () => void;
 }) {
-  const VIEWPORT_W = 860;
-  const VIEWPORT_H = 420;
+  const VIEWPORT_W = 920;
+  const VIEWPORT_H = 510;
   const fitTileSize = Math.max(
     2,
     Math.min(20, Math.floor(Math.min(VIEWPORT_W / Math.max(1, data.width), VIEWPORT_H / Math.max(1, data.height))))
@@ -1306,13 +1378,13 @@ function ExpandedMapModal({
     });
   }, []);
 
-  const applyZoom = (nextTs: number) => {
+  const applyZoom = (nextTs: number, overrideFocusX?: number, overrideFocusY?: number) => {
     const clamped = Math.max(fitTileSize, Math.min(28, nextTs));
     if (clamped === tileSize) return;
     const el = scrollRef.current;
-    let focusX = playerX !== undefined ? playerX : selX;
-    let focusY = playerY !== undefined ? playerY : selY;
-    if (el && tileSize > fitTileSize) {
+    let focusX = overrideFocusX !== undefined ? overrideFocusX : (playerX !== undefined ? playerX : selX);
+    let focusY = overrideFocusY !== undefined ? overrideFocusY : (playerY !== undefined ? playerY : selY);
+    if (overrideFocusX === undefined && el && tileSize > fitTileSize) {
       focusX = (el.scrollLeft + el.clientWidth / 2 - 8) / tileSize;
       focusY = (el.scrollTop + el.clientHeight / 2 - 8) / tileSize;
     }
@@ -1326,20 +1398,17 @@ function ExpandedMapModal({
   const zoomPct = Math.round((tileSize / Math.max(1, fitTileSize)) * 100);
 
   return (
-    <ConfirmModal
-      strTitle={`${title} (#${data.id} · ${data.width}x${data.height})`}
-      strOKButtonText={teleportText}
-      strCancelButtonText={closeText}
-      closeModal={closeModal}
-      onOK={() => {
-        onTeleport(selX, selY);
-        if (closeModal) closeModal();
-      }}
-      onCancel={() => {
-        if (closeModal) closeModal();
-      }}
-    >
-      <div style={{ display: "flex", flexDirection: "column", gap: "6px", alignItems: "center", width: "100%" }}>
+    <ModalRoot closeModal={closeModal} bAllowFullSize={true}>
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: "6px",
+          alignItems: "center",
+          width: "100%",
+          padding: "4px 2px 0",
+        }}
+      >
         <div
           style={{
             display: "flex",
@@ -1350,15 +1419,18 @@ function ExpandedMapModal({
             flexWrap: "wrap",
           }}
         >
-          <div style={{ fontSize: "12px", color: "#ccc" }}>
-            ({selX}, {selY}) — {hint}
+          <div style={{ fontSize: "13px", fontWeight: 700, color: "#fff" }}>
+            {title} (#{data.id} · {data.width}x{data.height})
+            <span style={{ fontSize: "12px", fontWeight: 400, color: "#94a3b8", marginLeft: "8px" }}>
+              ({selX}, {selY})
+            </span>
           </div>
           <Focusable
-            style={{ display: "flex", gap: "6px", alignItems: "center" }}
+            style={{ display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" }}
             flow-children="horizontal"
           >
             <DialogButton
-              style={{ minWidth: "36px", width: "36px", padding: "4px 0", fontSize: "14px", fontWeight: 700 }}
+              style={{ minWidth: "34px", width: "34px", padding: "4px 0", fontSize: "14px", fontWeight: 700 }}
               disabled={tileSize <= fitTileSize}
               onClick={() =>
                 applyZoom(tileSize <= 10 ? tileSize - 2 : Math.round(tileSize / 1.35))
@@ -1367,13 +1439,13 @@ function ExpandedMapModal({
               －
             </DialogButton>
             <DialogButton
-              style={{ minWidth: "74px", padding: "4px 8px", fontSize: "11px" }}
+              style={{ minWidth: "70px", padding: "4px 6px", fontSize: "11px" }}
               onClick={() => applyZoom(fitTileSize)}
             >
               {fitText} ({zoomPct}%)
             </DialogButton>
             <DialogButton
-              style={{ minWidth: "36px", width: "36px", padding: "4px 0", fontSize: "14px", fontWeight: 700 }}
+              style={{ minWidth: "34px", width: "34px", padding: "4px 0", fontSize: "14px", fontWeight: 700 }}
               disabled={tileSize >= 28}
               onClick={() =>
                 applyZoom(Math.max(tileSize + 3, Math.round(tileSize * 1.4)))
@@ -1382,12 +1454,36 @@ function ExpandedMapModal({
               ＋
             </DialogButton>
             <DialogButton
-              style={{ minWidth: "68px", padding: "4px 8px", fontSize: "11px" }}
+              style={{ minWidth: "62px", padding: "4px 6px", fontSize: "11px" }}
               onClick={() =>
                 centerOnTile(hasPlayer ? (playerX as number) : selX, hasPlayer ? (playerY as number) : selY, tileSize)
               }
             >
               {hasPlayer ? centerPlayerText : centerTargetText}
+            </DialogButton>
+            <DialogButton
+              style={{
+                minWidth: "72px",
+                padding: "4px 10px",
+                fontSize: "12px",
+                fontWeight: 700,
+                background: "#1a9fff",
+                color: "#fff",
+              }}
+              onClick={() => {
+                onTeleport(selX, selY);
+                if (closeModal) closeModal();
+              }}
+            >
+              {teleportText}
+            </DialogButton>
+            <DialogButton
+              style={{ minWidth: "56px", padding: "4px 10px", fontSize: "12px" }}
+              onClick={() => {
+                if (closeModal) closeModal();
+              }}
+            >
+              {closeText}
             </DialogButton>
           </Focusable>
         </div>
@@ -1398,6 +1494,7 @@ function ExpandedMapModal({
           forcedTileSize={tileSize}
           scrollable={true}
           scrollRef={scrollRef}
+          onPinchZoom={(nextTs, fx, fy) => applyZoom(nextTs, fx, fy)}
           playerX={playerX}
           playerY={playerY}
           targetX={selX}
@@ -1418,7 +1515,7 @@ function ExpandedMapModal({
           }
         />
       </div>
-    </ConfirmModal>
+    </ModalRoot>
   );
 }
 
