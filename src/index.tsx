@@ -1157,6 +1157,8 @@ function Content() {
   const handleGamepadTabSwitch = (evt: any) => {
     const btn = evt && evt.detail ? evt.detail.button : undefined;
     if (btn !== GamepadButton.BUMPER_LEFT && btn !== GamepadButton.BUMPER_RIGHT) return;
+    const activeTag = document.activeElement ? document.activeElement.tagName : "";
+    if (activeTag === "INPUT" || activeTag === "TEXTAREA") return;
     const keys: TabKey[] = ["quick", "party", "items", "adv", "manage"];
     const idx = keys.indexOf(tab);
     const nextIdx =
@@ -1164,11 +1166,12 @@ function Content() {
         ? (idx + 1) % keys.length
         : (idx - 1 + keys.length) % keys.length;
     setTab(keys[nextIdx]);
+    if (typeof evt.preventDefault === "function") evt.preventDefault();
     if (typeof evt.stopPropagation === "function") evt.stopPropagation();
   };
 
   return (
-    <Focusable onButtonDown={handleGamepadTabSwitch}>
+    <Focusable autoFocus onButtonDown={handleGamepadTabSwitch}>
       {/* 固定頂部：連線狀態 + 重啟提醒 + 五大分頁切換 */}
       <PanelSection>
         <PanelSectionRow>
