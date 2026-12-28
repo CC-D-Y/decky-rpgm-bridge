@@ -1406,87 +1406,94 @@ function ExpandedMapModal({
           gap: "6px",
           alignItems: "center",
           width: "100%",
-          padding: "4px 2px 0",
+          padding: "2px 0 0",
         }}
       >
         <div
           style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: "8px",
+            fontSize: "13px",
+            fontWeight: 700,
+            color: "#fff",
             width: "100%",
-            flexWrap: "wrap",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
           }}
         >
-          <div style={{ fontSize: "13px", fontWeight: 700, color: "#fff" }}>
+          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             {title} (#{data.id} · {data.width}x{data.height})
-            <span style={{ fontSize: "12px", fontWeight: 400, color: "#94a3b8", marginLeft: "8px" }}>
-              ({selX}, {selY})
-            </span>
-          </div>
-          <Focusable
-            style={{ display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" }}
-            flow-children="horizontal"
-          >
-            <DialogButton
-              style={{ minWidth: "34px", width: "34px", padding: "4px 0", fontSize: "14px", fontWeight: 700 }}
-              disabled={tileSize <= fitTileSize}
-              onClick={() =>
-                applyZoom(tileSize <= 10 ? tileSize - 2 : Math.round(tileSize / 1.35))
-              }
-            >
-              －
-            </DialogButton>
-            <DialogButton
-              style={{ minWidth: "70px", padding: "4px 6px", fontSize: "11px" }}
-              onClick={() => applyZoom(fitTileSize)}
-            >
-              {fitText} ({zoomPct}%)
-            </DialogButton>
-            <DialogButton
-              style={{ minWidth: "34px", width: "34px", padding: "4px 0", fontSize: "14px", fontWeight: 700 }}
-              disabled={tileSize >= 28}
-              onClick={() =>
-                applyZoom(Math.max(tileSize + 3, Math.round(tileSize * 1.4)))
-              }
-            >
-              ＋
-            </DialogButton>
-            <DialogButton
-              style={{ minWidth: "62px", padding: "4px 6px", fontSize: "11px" }}
-              onClick={() =>
-                centerOnTile(hasPlayer ? (playerX as number) : selX, hasPlayer ? (playerY as number) : selY, tileSize)
-              }
-            >
-              {hasPlayer ? centerPlayerText : centerTargetText}
-            </DialogButton>
-            <DialogButton
-              style={{
-                minWidth: "72px",
-                padding: "4px 10px",
-                fontSize: "12px",
-                fontWeight: 700,
-                background: "#1a9fff",
-                color: "#fff",
-              }}
-              onClick={() => {
-                onTeleport(selX, selY);
-                if (closeModal) closeModal();
-              }}
-            >
-              {teleportText}
-            </DialogButton>
-            <DialogButton
-              style={{ minWidth: "56px", padding: "4px 10px", fontSize: "12px" }}
-              onClick={() => {
-                if (closeModal) closeModal();
-              }}
-            >
-              {closeText}
-            </DialogButton>
-          </Focusable>
+          </span>
+          <span style={{ fontSize: "12px", fontWeight: 600, color: "#80d4ff", flexShrink: 0, marginLeft: "8px" }}>
+            ({selX}, {selY})
+          </span>
         </div>
+        <Focusable
+          style={{
+            display: "grid",
+            gridTemplateColumns: "40px 1.1fr 40px 1fr 1.2fr 0.85fr",
+            gap: "6px",
+            width: "100%",
+            alignItems: "center",
+          }}
+          flow-children="horizontal"
+        >
+          <DialogButton
+            style={{ minWidth: 0, padding: "5px 2px", fontSize: "14px", fontWeight: 700 }}
+            disabled={tileSize <= fitTileSize}
+            onClick={() =>
+              applyZoom(tileSize <= 10 ? tileSize - 2 : Math.round(tileSize / 1.35))
+            }
+          >
+            －
+          </DialogButton>
+          <DialogButton
+            style={{ minWidth: 0, padding: "5px 4px", fontSize: "11px" }}
+            onClick={() => applyZoom(fitTileSize)}
+          >
+            {fitText} ({zoomPct}%)
+          </DialogButton>
+          <DialogButton
+            style={{ minWidth: 0, padding: "5px 2px", fontSize: "14px", fontWeight: 700 }}
+            disabled={tileSize >= 28}
+            onClick={() =>
+              applyZoom(Math.max(tileSize + 3, Math.round(tileSize * 1.4)))
+            }
+          >
+            ＋
+          </DialogButton>
+          <DialogButton
+            style={{ minWidth: 0, padding: "5px 4px", fontSize: "11px" }}
+            onClick={() =>
+              centerOnTile(hasPlayer ? (playerX as number) : selX, hasPlayer ? (playerY as number) : selY, tileSize)
+            }
+          >
+            {hasPlayer ? centerPlayerText : centerTargetText}
+          </DialogButton>
+          <DialogButton
+            style={{
+              minWidth: 0,
+              padding: "5px 4px",
+              fontSize: "12px",
+              fontWeight: 700,
+              background: "#1a9fff",
+              color: "#fff",
+            }}
+            onClick={() => {
+              onTeleport(selX, selY);
+              if (closeModal) closeModal();
+            }}
+          >
+            {teleportText}
+          </DialogButton>
+          <DialogButton
+            style={{ minWidth: 0, padding: "5px 4px", fontSize: "12px" }}
+            onClick={() => {
+              if (closeModal) closeModal();
+            }}
+          >
+            {closeText}
+          </DialogButton>
+        </Focusable>
         <MapPreviewCanvas
           data={data}
           maxWidth={VIEWPORT_W}
