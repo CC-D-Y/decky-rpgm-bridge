@@ -178,6 +178,7 @@ const I18N: Record<Lang, Record<string, string>> = {
     healParty: "全隊回滿 HP / MP",
     healPartyToast: "已全隊補滿 HP / MP",
     customGoldLabel: "自訂金錢數值",
+    currentGoldHint: "目前",
     addGold: "增加此金額",
     setGold: "直接設為此金額",
     goldUpdated: "金錢已更新",
@@ -357,6 +358,7 @@ const I18N: Record<Lang, Record<string, string>> = {
     healParty: "全队回满 HP / MP",
     healPartyToast: "已全队补满 HP / MP",
     customGoldLabel: "自定义金钱数值",
+    currentGoldHint: "当前",
     addGold: "增加此金额",
     setGold: "直接设为此金额",
     goldUpdated: "金钱已更新",
@@ -530,6 +532,7 @@ const I18N: Record<Lang, Record<string, string>> = {
     healParty: "Full Heal Party (HP / MP)",
     healPartyToast: "Party HP / MP restored",
     customGoldLabel: "Custom Gold Amount",
+    currentGoldHint: "Current",
     addGold: "Add Amount",
     setGold: "Set Exact Gold",
     goldUpdated: "Gold updated",
@@ -1529,7 +1532,7 @@ function Content() {
 
             <PanelSectionRow>
               <TextField
-                label={t.customGoldLabel}
+                label={`${t.customGoldLabel} (${t.currentGoldHint}: ${status.gold ?? 0})`}
                 value={goldAmount}
                 onChange={(e) => setGoldAmount(e.target.value)}
               />
@@ -1563,6 +1566,28 @@ function Content() {
                 >
                   {t.setGold}
                 </DialogButton>
+              </Focusable>
+            </PanelSectionRow>
+            <PanelSectionRow>
+              <Focusable
+                style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "6px", width: "100%" }}
+                flow-children="horizontal"
+              >
+                {[10, 100, 1000].map((amt) => (
+                  <DialogButton
+                    key={`gold-quick-${amt}`}
+                    style={{ minWidth: 0, padding: "6px 2px", fontSize: "12px" }}
+                    onClick={async () => {
+                      const res = await runAction(
+                        { type: "add_gold", amount: amt },
+                        `${t.goldUpdated} (+${amt})`
+                      );
+                      if (res.ok && res.gold !== undefined) setGoldAmount(String(res.gold));
+                    }}
+                  >
+                    +{amt}
+                  </DialogButton>
+                ))}
               </Focusable>
             </PanelSectionRow>
 
