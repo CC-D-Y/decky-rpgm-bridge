@@ -179,7 +179,8 @@ const I18N: Record<Lang, Record<string, string>> = {
     mapPreviewHint: "點擊地圖任一格選取目標座標",
     mapSearchPlaceholder: "搜尋地圖名稱或 ID",
     mapCurrentBadge: "目前",
-    mapLegendFloor: "地板",
+    mapLegendFloor: "可走地板",
+    mapLegendWall: "牆/障礙",
     mapLegendDoor: "門/傳送",
     mapLegendEvent: "事件",
     mapLegendPlayer: "目前",
@@ -378,7 +379,8 @@ const I18N: Record<Lang, Record<string, string>> = {
     mapPreviewHint: "点击地图任一格选取目标坐标",
     mapSearchPlaceholder: "搜索地图名称或 ID",
     mapCurrentBadge: "当前",
-    mapLegendFloor: "地板",
+    mapLegendFloor: "可走地板",
+    mapLegendWall: "墙/障碍",
     mapLegendDoor: "门/传送",
     mapLegendEvent: "事件",
     mapLegendPlayer: "当前",
@@ -570,7 +572,8 @@ const I18N: Record<Lang, Record<string, string>> = {
     mapPreviewHint: "Tap any tile to pick target coordinates",
     mapSearchPlaceholder: "Search map name or ID",
     mapCurrentBadge: "Current",
-    mapLegendFloor: "Floor",
+    mapLegendFloor: "Walkable",
+    mapLegendWall: "Wall",
     mapLegendDoor: "Door/Exit",
     mapLegendEvent: "Event",
     mapLegendPlayer: "You",
@@ -896,7 +899,7 @@ function MapPreviewCanvas({
   playerY?: number;
   targetX: number;
   targetY: number;
-  legendLabels?: { floor: string; door: string; event: string; player: string; target: string; eventPrefix: string };
+  legendLabels?: { floor: string; wall: string; door: string; event: string; player: string; target: string; eventPrefix: string };
   onPick: (x: number, y: number) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -918,19 +921,16 @@ function MapPreviewCanvas({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    // Dark slate background (empty / void)
-    ctx.fillStyle = "#0f172a";
+    // Dark slate background (walls / impassable / void)
+    ctx.fillStyle = "#1e293b";
     ctx.fillRect(0, 0, canvasW, canvasH);
 
-    // Draw floor & wall/object tiles
+    // Draw walkable floor tiles in clear light grey
+    ctx.fillStyle = "#cbd5e1";
     for (let y = 0; y < data.height; y++) {
       for (let x = 0; x < data.width; x++) {
         const ch = data.tiles[y * data.width + x];
         if (ch === "1") {
-          ctx.fillStyle = "#475569";
-          ctx.fillRect(x * tileSize, y * tileSize, tileSize, tileSize);
-        } else if (ch === "2") {
-          ctx.fillStyle = "#94a3b8";
           ctx.fillRect(x * tileSize, y * tileSize, tileSize, tileSize);
         }
       }
@@ -938,7 +938,7 @@ function MapPreviewCanvas({
 
     // Subtle grid lines when tiles are large enough
     if (tileSize >= 7) {
-      ctx.strokeStyle = "rgba(15, 23, 42, 0.32)";
+      ctx.strokeStyle = "rgba(15, 23, 42, 0.25)";
       ctx.lineWidth = 1;
       for (let x = 0; x <= data.width; x++) {
         ctx.beginPath();
@@ -1032,7 +1032,8 @@ function MapPreviewCanvas({
             color: "#cbd5e1",
           }}
         >
-          <span><span style={{ color: "#475569" }}>■</span> {legendLabels.floor}</span>
+          <span><span style={{ color: "#cbd5e1" }}>■</span> {legendLabels.floor}</span>
+          <span><span style={{ color: "#1e293b", textShadow: "0 0 1px #94a3b8" }}>■</span> {legendLabels.wall}</span>
           <span><span style={{ color: "#38bdf8" }}>■</span> {legendLabels.door}</span>
           <span><span style={{ color: "#facc15" }}>■</span> {legendLabels.event}</span>
           <span><span style={{ color: "#4ade80" }}>●</span> {legendLabels.player}</span>
@@ -1059,7 +1060,7 @@ function ExpandedMapModal({
   title: string;
   hint: string;
   closeText: string;
-  legendLabels: { floor: string; door: string; event: string; player: string; target: string; eventPrefix: string };
+  legendLabels: { floor: string; wall: string; door: string; event: string; player: string; target: string; eventPrefix: string };
   data: MapPreviewData;
   playerX?: number;
   playerY?: number;
@@ -1206,6 +1207,8 @@ function PaginationBar({
 
 let persistedTab: TabKey = "quick";
 let persistedMapId: number = 0;
+let persistedTpX: string = "1";
+let persistedTpY: string = "1";
 
 function Content() {
   const [langSetting, setLangSetting] = useState<LangSetting>(getInitialLangSetting);
@@ -1268,8 +1271,16 @@ function Content() {
     setSelectedMapIdRaw(id);
   }, []);
   const [mapPreview, setMapPreview] = useState<MapPreviewData | null>(null);
-  const [tpX, setTpX] = useState("1");
-  const [tpY, setTpY] = useState("1");
+  const [tpX, setTpXRaw] = useState(persistedTpX);
+  const [tpY, setTpYRaw] = useState(persistedTpY);
+  const setTpX = useCallback((v: string) => {
+    persistedTpX = v;
+    setTpXRaw(v);
+  }, []);
+  const setTpY = useCallback((v: string) => {
+    persistedTpY = v;
+    setTpYRaw(v);
+  }, []);
   const [restartArmed, setRestartArmed] = useState(false);
   const restartTimerRef = useRef<number | null>(null);
   const [switchId, setSwitchId] = useState("1");
@@ -1805,6 +1816,7 @@ function Content() {
   const mapLegendLabels = useMemo(
     () => ({
       floor: t.mapLegendFloor,
+      wall: t.mapLegendWall,
       door: t.mapLegendDoor,
       event: t.mapLegendEvent,
       player: t.mapLegendPlayer,

@@ -300,16 +300,37 @@
             const data = Array.isArray(mapJson.data) ? mapJson.data : [];
             const size = width * height;
 
-            // '0' = empty, '1' = ground floor, '2' = wall/object overlay
+            const tilesetId = Number(mapJson.tilesetId || 0);
+            const tileset =
+                typeof $dataTilesets !== "undefined" &&
+                Array.isArray($dataTilesets) &&
+                $dataTilesets[tilesetId]
+                    ? $dataTilesets[tilesetId]
+                    : null;
+            const flags = tileset && Array.isArray(tileset.flags) ? tileset.flags : null;
+
+            // '1' = walkable floor, '0' = wall / furniture / impassable / void
             const tiles = new Array(size);
             for (let i = 0; i < size; i++) {
-                const layer0 = data[i] || 0;
-                const layer1 = data[size + i] || 0;
-                const layer2 = data[size * 2 + i] || 0;
-                const layer3 = data[size * 3 + i] || 0;
-                if (layer2 > 0 || layer3 > 0) tiles[i] = "2";
-                else if (layer0 > 0 || layer1 > 0) tiles[i] = "1";
-                else tiles[i] = "0";
+                let passable = false;
+                if (flags) {
+                    let decided = false;
+                    for (let z = 3; z >= 0; z--) {
+                        const tileId = data[z * size + i] || 0;
+                        if (tileId === 0) continue;
+                        const flag = flags[tileId] || 0;
+                        if ((flag & 0x10) !== 0) continue; // star tile (does not affect passage)
+                        passable = (flag & 0x0f) !== 0x0f;
+                        decided = true;
+                        break;
+                    }
+                    if (!decided) passable = false;
+                } else {
+                    const layer0 = data[i] || 0;
+                    const layer1 = data[size + i] || 0;
+                    passable = layer0 > 0 || layer1 > 0;
+                }
+                tiles[i] = passable ? "1" : "0";
             }
 
             const events = [];
