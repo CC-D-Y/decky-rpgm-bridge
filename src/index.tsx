@@ -2879,112 +2879,116 @@ function Content() {
         </PanelSection>
       )}
 
-      {/* 分頁 4：地圖（獨立分頁：迷你地圖預覽、放大、座標傳送、搜尋與翻頁清單） */}
+      {/* 分頁 4：地圖（緊湊一屏顯示：目前地圖、迷你地圖、立即傳送與放大檢視無需捲動） */}
       {status.inGame && tab === "map" && (
-        <PanelSection title={t.secTeleport}>
+        <PanelSection>
           <PanelSectionRow>
-            <Focusable
-              style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px", width: "100%" }}
-              flow-children="horizontal"
-            >
-              <DialogButton
-                style={{ minWidth: 0, padding: "7px 4px", fontSize: "11px" }}
-                onClick={() => jumpToCurrentMap()}
+            <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: "6px" }}>
+              <Focusable
+                style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px", width: "100%" }}
+                flow-children="horizontal"
               >
-                {t.btnCurrentMap} {status.mapId ? `(#${status.mapId})` : ""}
-              </DialogButton>
-              <DialogButton
-                style={{ minWidth: 0, padding: "7px 4px", fontSize: "11px" }}
-                onClick={loadMaps}
-              >
-                {t.loadMaps} ({maps.length})
-              </DialogButton>
-            </Focusable>
-          </PanelSectionRow>
-          {maps.length > 0 && (
-            <>
-              {mapPreview && mapPreview.id === selectedMapId && (
+                <DialogButton
+                  style={{ minWidth: 0, padding: "5px 4px", fontSize: "11px" }}
+                  onClick={() => jumpToCurrentMap()}
+                >
+                  {t.btnCurrentMap} {status.mapId ? `(#${status.mapId})` : ""}
+                </DialogButton>
+                <DialogButton
+                  style={{ minWidth: 0, padding: "5px 4px", fontSize: "11px" }}
+                  onClick={loadMaps}
+                >
+                  {t.loadMaps} ({maps.length})
+                </DialogButton>
+              </Focusable>
+
+              {maps.length > 0 && mapPreview && mapPreview.id === selectedMapId && (
                 <>
-                  <PanelSectionRow>
-                    <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: "6px" }}>
-                      <div style={{ fontSize: "12px", fontWeight: 700, color: "#80d4ff" }}>
-                        #{mapPreview.id} {maps.find((m) => m.id === mapPreview.id)?.name || ""} ({mapPreview.width}x{mapPreview.height})
-                      </div>
-                      <div style={{ fontSize: "11px", color: "#aaa", lineHeight: 1.4 }}>
-                        {t.mapPreviewHint}
-                      </div>
-                      <MapPreviewCanvas
-                        data={mapPreview}
-                        maxWidth={272}
-                        maxHeight={210}
-                        playerX={status.mapId === mapPreview.id ? status.x : undefined}
-                        playerY={status.mapId === mapPreview.id ? status.y : undefined}
-                        targetX={Number(tpX || 0)}
-                        targetY={Number(tpY || 0)}
-                        legendLabels={mapLegendLabels}
-                        onPick={(x, y) => {
-                          setTpX(String(x));
-                          setTpY(String(y));
-                        }}
-                      />
-                    </div>
-                  </PanelSectionRow>
-                  <PanelSectionRow>
-                    <Focusable
-                      style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px", width: "100%" }}
-                      flow-children="horizontal"
-                    >
-                      <DialogButton
-                        style={{ minWidth: 0, padding: "8px 4px", fontSize: "12px" }}
-                        onClick={() =>
-                          confirmDangerous(t.warnTeleportTitle, t.warnTeleportDesc, () => {
-                            runAction(
-                              { type: "teleport", mapId: selectedMapId, x: Number(tpX), y: Number(tpY) },
-                              `Teleport -> #${selectedMapId} (${tpX}, ${tpY})`
-                            );
-                          })
-                        }
-                      >
-                        {t.teleportBtn}
-                      </DialogButton>
-                      <DialogButton
-                        style={{ minWidth: 0, padding: "8px 4px", fontSize: "12px" }}
-                        onClick={() => {
-                          const mapName = maps.find((m) => m.id === mapPreview.id)?.name || "";
-                          showModal(
-                            <ExpandedMapModal
-                              title={mapName}
-                              hint={t.mapPreviewHint}
-                              teleportText={t.teleportBtn}
-                              closeText={t.mapModalClose}
-                              legendLabels={mapLegendLabels}
-                              data={mapPreview}
-                              playerX={status.mapId === mapPreview.id ? status.x : undefined}
-                              playerY={status.mapId === mapPreview.id ? status.y : undefined}
-                              initialX={Number(tpX || 0)}
-                              initialY={Number(tpY || 0)}
-                              onPick={(x, y) => {
-                                setTpX(String(x));
-                                setTpY(String(y));
-                              }}
-                              onTeleport={(x, y) => {
-                                setTpX(String(x));
-                                setTpY(String(y));
-                                runAction(
-                                  { type: "teleport", mapId: mapPreview.id, x, y },
-                                  `Teleport -> #${mapPreview.id} (${x}, ${y})`
-                                );
-                              }}
-                            />
+                  <div
+                    style={{
+                      fontSize: "11px",
+                      fontWeight: 700,
+                      color: "#80d4ff",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    #{mapPreview.id} {maps.find((m) => m.id === mapPreview.id)?.name || ""} ({mapPreview.width}x{mapPreview.height})
+                  </div>
+                  <MapPreviewCanvas
+                    data={mapPreview}
+                    maxWidth={272}
+                    maxHeight={168}
+                    playerX={status.mapId === mapPreview.id ? status.x : undefined}
+                    playerY={status.mapId === mapPreview.id ? status.y : undefined}
+                    targetX={Number(tpX || 0)}
+                    targetY={Number(tpY || 0)}
+                    legendLabels={mapLegendLabels}
+                    onPick={(x, y) => {
+                      setTpX(String(x));
+                      setTpY(String(y));
+                    }}
+                  />
+                  <Focusable
+                    style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px", width: "100%" }}
+                    flow-children="horizontal"
+                  >
+                    <DialogButton
+                      style={{ minWidth: 0, padding: "6px 4px", fontSize: "12px" }}
+                      onClick={() =>
+                        confirmDangerous(t.warnTeleportTitle, t.warnTeleportDesc, () => {
+                          runAction(
+                            { type: "teleport", mapId: selectedMapId, x: Number(tpX), y: Number(tpY) },
+                            `Teleport -> #${selectedMapId} (${tpX}, ${tpY})`
                           );
-                        }}
-                      >
-                        {t.btnExpandMap}
-                      </DialogButton>
-                    </Focusable>
-                  </PanelSectionRow>
+                        })
+                      }
+                    >
+                      {t.teleportBtn}
+                    </DialogButton>
+                    <DialogButton
+                      style={{ minWidth: 0, padding: "6px 4px", fontSize: "12px" }}
+                      onClick={() => {
+                        const mapName = maps.find((m) => m.id === mapPreview.id)?.name || "";
+                        showModal(
+                          <ExpandedMapModal
+                            title={mapName}
+                            hint={t.mapPreviewHint}
+                            teleportText={t.teleportBtn}
+                            closeText={t.mapModalClose}
+                            legendLabels={mapLegendLabels}
+                            data={mapPreview}
+                            playerX={status.mapId === mapPreview.id ? status.x : undefined}
+                            playerY={status.mapId === mapPreview.id ? status.y : undefined}
+                            initialX={Number(tpX || 0)}
+                            initialY={Number(tpY || 0)}
+                            onPick={(x, y) => {
+                              setTpX(String(x));
+                              setTpY(String(y));
+                            }}
+                            onTeleport={(x, y) => {
+                              setTpX(String(x));
+                              setTpY(String(y));
+                              runAction(
+                                { type: "teleport", mapId: mapPreview.id, x, y },
+                                `Teleport -> #${mapPreview.id} (${x}, ${y})`
+                              );
+                            }}
+                          />
+                        );
+                      }}
+                    >
+                      {t.btnExpandMap}
+                    </DialogButton>
+                  </Focusable>
                 </>
               )}
+            </div>
+          </PanelSectionRow>
+
+          {maps.length > 0 && (
+            <>
 
               <PanelSectionRow>
                 <Focusable
