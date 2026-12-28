@@ -19,7 +19,7 @@
 
     const PORT = 45910;
     const HOST = "127.0.0.1";
-    const BRIDGE_VERSION = "1.2.6";
+    const BRIDGE_VERSION = "1.3.0";
 
     const state = {
         godMode: false,
@@ -259,6 +259,76 @@
             });
         }
         return { ok: true, maps };
+    }
+
+    function getMapData(mapId) {
+        if (!isGameReady()) return { ok: false, error: "Game save is not loaded yet." };
+        const id = Math.max(1, Math.trunc(Number(mapId || 1)));
+        const padded = id < 10 ? "00" + id : id < 100 ? "0" + id : String(id);
+        const filename = "Map" + padded + ".json";
+
+        try {
+            const fs = require("fs");
+            const path = require("path");
+            const baseDir = process.cwd();
+            const candidates = [
+                path.join(baseDir, "www", "data", filename),
+                path.join(baseDir, "data", filename),
+            ];
+            let filePath = null;
+            for (let i = 0; i < candidates.length; i++) {
+                if (fs.existsSync(candidates[i])) {
+                    filePath = candidates[i];
+                    break;
+                }
+            }
+            if (!filePath) {
+                return { ok: false, error: "Map JSON not found: " + filename };
+            }
+            const raw = fs.readFileSync(filePath, "utf8");
+            const mapJson = JSON.parse(raw);
+            const width = Number(mapJson.width || 0);
+            const height = Number(mapJson.height || 0);
+            const data = Array.isArray(mapJson.data) ? mapJson.data : [];
+            const size = width * height;
+
+            // Build compact tile occupancy string: '1' = ground tile present, '2' = upper/object tile, '0' = empty
+            const tiles = new Array(size);
+            for (let i = 0; i < size; i++) {
+                const layer0 = data[i] || 0;
+                const layer1 = data[size + i] || 0;
+                const layer2 = data[size * 2 + i] || 0;
+                const layer3 = data[size * 3 + i] || 0;
+                if (layer2 > 0 || layer3 > 0) tiles[i] = "2";
+                else if (layer0 > 0 || layer1 > 0) tiles[i] = "1";
+                else tiles[i] = "0";
+            }
+
+            const events = [];
+            if (Array.isArray(mapJson.events)) {
+                for (let i = 1; i < mapJson.events.length; i++) {
+                    const ev = mapJson.events[i];
+                    if (!ev) continue;
+                    events.push({
+                        id: ev.id,
+                        name: ev.name ? String(ev.name).trim() : "",
+                        x: Number(ev.x || 0),
+                        y: Number(ev.y || 0),
+                    });
+                }
+            }
+
+            return {
+                ok: true,
+                id,
+                width,
+                height,
+                tiles: tiles.join(""),
+                events,
+            };
+        } catch (err) {
+            return { ok: false, error: String(err) };
+        }
     }
 
     function handleAction(payload) {
@@ -555,6 +625,10 @@
                     if (pathname === "/status") return sendJson(res, 200, getStatus());
                     if (pathname === "/party") return sendJson(res, 200, getParty());
                     if (pathname === "/maps") return sendJson(res, 200, getMaps());
+                    if (pathname === "/mapdata") {
+                        const mid = query.id !== undefined ? Number(query.id) : 1;
+                        return sendJson(res, 200, getMapData(mid));
+                    }
                     if (pathname === "/switches") return sendJson(res, 200, getSwitchesList());
                     if (pathname === "/variables") {
                         const valParam = query.value !== undefined ? String(query.value) : null;

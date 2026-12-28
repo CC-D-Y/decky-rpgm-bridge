@@ -8,6 +8,7 @@ import {
   GamepadButton,
   PanelSection,
   PanelSectionRow,
+  Router,
   SliderField,
   TextField,
   ToggleField,
@@ -25,7 +26,7 @@ type ItemCategory = "items" | "weapons" | "armors";
 const STORAGE_LANG_KEY = "decky_rpgm_bridge_lang";
 const STORAGE_PINNED_VARS_KEY = "decky_rpgm_bridge_pinned_vars_v1";
 const STORAGE_PARTY_LAYOUT_KEY = "decky_rpgm_bridge_party_layout_v2";
-const EXPECTED_BRIDGE_VERSION = "1.2.6";
+const EXPECTED_BRIDGE_VERSION = "1.3.0";
 
 type BaseFieldKey = "level" | "exp" | "hp" | "mhp" | "mp" | "mmp" | "atk" | "def" | "mat" | "mdf" | "agi" | "luk";
 
@@ -34,7 +35,7 @@ const DEFAULT_BASE_FIELDS: BaseFieldKey[] = [
 ];
 
 interface LayoutField {
-  kind: "base" | "var";
+  kind: "base" | "var" | "prop";
   key: string;
   alias?: string;
   hidden?: boolean;
@@ -168,6 +169,13 @@ const I18N: Record<Lang, Record<string, string>> = {
     bannerNeedRestart: "已注入橋接！請重新啟動遊戲以生效",
     bannerOldBridge: "偵測到舊版遊戲橋接腳本！請到「管理」點選「更新橋接腳本」並重開遊戲，否則角色/道具/地圖清單會空白。",
     btnUpdateBridge: "更新橋接腳本",
+    btnRestartGame: "↻ 重啟目前遊戲",
+    btnRestartGameConfirm: "再按一次確定重啟（未存檔會遺失）",
+    restartGameToast: "正在透過 Steam 重新啟動遊戲...",
+    restartGameUnsupported: "找不到執行中的 Steam 遊戲 AppID，請手動重開遊戲",
+    mapPreviewHint: "點擊迷你地圖任一格選取座標（淺色地板 / 黃點事件 / 綠點目前位置 / 紅框目標）",
+    btnExpandMap: "🔍 放大檢視地圖",
+    mapModalClose: "關閉",
     inBattleBadge: "戰鬥中",
     gold: "金錢",
     map: "地圖",
@@ -349,6 +357,13 @@ const I18N: Record<Lang, Record<string, string>> = {
     bannerNeedRestart: "已注入桥接！请重新启动游戏以生效",
     bannerOldBridge: "检测到旧版游戏桥接脚本！请到「管理」点击「更新桥接脚本」并重启游戏，否则角色/道具/地图列表会空白。",
     btnUpdateBridge: "更新桥接脚本",
+    btnRestartGame: "↻ 重启当前游戏",
+    btnRestartGameConfirm: "再按一次确定重启（未存档会丢失）",
+    restartGameToast: "正在通过 Steam 重新启动游戏...",
+    restartGameUnsupported: "找不到运行中的 Steam 游戏 AppID，请手动重启游戏",
+    mapPreviewHint: "点击迷你地图任一格选取坐标（浅色地板 / 黄点事件 / 绿点当前位置 / 红框目标）",
+    btnExpandMap: "🔍 放大查看地图",
+    mapModalClose: "关闭",
     inBattleBadge: "战斗中",
     gold: "金钱",
     map: "地图",
@@ -523,6 +538,13 @@ const I18N: Record<Lang, Record<string, string>> = {
     bannerNeedRestart: "Bridge injected! Please restart the game to activate.",
     bannerOldBridge: "Outdated game bridge detected! Go to Manage -> Update Bridge and restart the game, or Party/Items/Maps will be empty.",
     btnUpdateBridge: "Update Bridge Script",
+    btnRestartGame: "↻ Restart Running Game",
+    btnRestartGameConfirm: "Click again to confirm (unsaved progress lost)",
+    restartGameToast: "Restarting game via Steam...",
+    restartGameUnsupported: "Running Steam AppID not found. Please restart manually.",
+    mapPreviewHint: "Tap minimap to pick target (light=floor, yellow=event, green=player, red=target)",
+    btnExpandMap: "🔍 Expand Map View",
+    mapModalClose: "Close",
     inBattleBadge: "In Battle",
     gold: "Gold",
     map: "Map",
@@ -765,6 +787,14 @@ interface MapEntry {
   name: string;
 }
 
+interface MapPreviewData {
+  id: number;
+  width: number;
+  height: number;
+  tiles: string;
+  events: { id: number; name: string; x: number; y: number }[];
+}
+
 const scanRunningGames = callable<[], { ok: boolean; games: GameEntry[] }>("scan_running_games");
 const scanGames = callable<[customDirs?: string[]], { ok: boolean; games: GameEntry[] }>("scan_games");
 const injectGame = callable<[gamePath: string], { ok: boolean; message?: string; error?: string }>("inject_game");
@@ -815,6 +845,166 @@ function CustomItemQtyModal({
   );
 }
 
+function MapPreviewCanvas({
+  data,
+  maxWidth,
+  maxHeight,
+  playerX,
+  playerY,
+  targetX,
+  targetY,
+  onPick,
+}: {
+  data: MapPreviewData;
+  maxWidth: number;
+  maxHeight: number;
+  playerX?: number;
+  playerY?: number;
+  targetX: number;
+  targetY: number;
+  onPick: (x: number, y: number) => void;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const tileSize = Math.max(
+    2,
+    Math.min(18, Math.floor(Math.min(maxWidth / Math.max(1, data.width), maxHeight / Math.max(1, data.height))))
+  );
+  const canvasW = Math.max(1, data.width * tileSize);
+  const canvasH = Math.max(1, data.height * tileSize);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    ctx.fillStyle = "#16181d";
+    ctx.fillRect(0, 0, canvasW, canvasH);
+
+    for (let y = 0; y < data.height; y++) {
+      for (let x = 0; x < data.width; x++) {
+        const ch = data.tiles[y * data.width + x];
+        if (ch === "1") {
+          ctx.fillStyle = "#4b5563";
+          ctx.fillRect(x * tileSize, y * tileSize, tileSize, tileSize);
+        } else if (ch === "2") {
+          ctx.fillStyle = "#6b7280";
+          ctx.fillRect(x * tileSize, y * tileSize, tileSize, tileSize);
+        }
+      }
+    }
+
+    // Events (yellow)
+    ctx.fillStyle = "#f5c542";
+    data.events.forEach((ev) => {
+      const pad = tileSize >= 6 ? 1 : 0;
+      ctx.fillRect(ev.x * tileSize + pad, ev.y * tileSize + pad, Math.max(2, tileSize - pad * 2), Math.max(2, tileSize - pad * 2));
+    });
+
+    // Current player position (green)
+    if (playerX !== undefined && playerY !== undefined) {
+      ctx.fillStyle = "#5ce65c";
+      ctx.fillRect(playerX * tileSize, playerY * tileSize, tileSize, tileSize);
+    }
+
+    // Selected target (red outline)
+    if (targetX >= 0 && targetX < data.width && targetY >= 0 && targetY < data.height) {
+      ctx.strokeStyle = "#ff4d4f";
+      ctx.lineWidth = Math.max(2, Math.floor(tileSize / 3));
+      ctx.strokeRect(targetX * tileSize + 1, targetY * tileSize + 1, Math.max(2, tileSize - 2), Math.max(2, tileSize - 2));
+    }
+  }, [data, tileSize, canvasW, canvasH, playerX, playerY, targetX, targetY]);
+
+  const handleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const clickX = e.clientX - rect.left;
+    const clickY = e.clientY - rect.top;
+    const gx = Math.max(0, Math.min(data.width - 1, Math.floor((clickX / rect.width) * data.width)));
+    const gy = Math.max(0, Math.min(data.height - 1, Math.floor((clickY / rect.height) * data.height)));
+    onPick(gx, gy);
+  };
+
+  return (
+    <div style={{ display: "flex", justifyContent: "center", width: "100%", overflow: "auto" }}>
+      <canvas
+        ref={canvasRef}
+        width={canvasW}
+        height={canvasH}
+        onClick={handleClick}
+        style={{
+          width: `${canvasW}px`,
+          height: `${canvasH}px`,
+          maxWidth: "100%",
+          border: "1px solid #444",
+          borderRadius: "4px",
+          cursor: "crosshair",
+          imageRendering: "pixelated",
+        }}
+      />
+    </div>
+  );
+}
+
+function ExpandedMapModal({
+  title,
+  hint,
+  closeText,
+  data,
+  playerX,
+  playerY,
+  initialX,
+  initialY,
+  onPick,
+  closeModal,
+}: {
+  title: string;
+  hint: string;
+  closeText: string;
+  data: MapPreviewData;
+  playerX?: number;
+  playerY?: number;
+  initialX: number;
+  initialY: number;
+  onPick: (x: number, y: number) => void;
+  closeModal?: () => void;
+}) {
+  const [selX, setSelX] = useState(initialX);
+  const [selY, setSelY] = useState(initialY);
+  return (
+    <ConfirmModal
+      strTitle={`${title} (#${data.id} · ${data.width}x${data.height})`}
+      strOKButtonText={closeText}
+      bAlertDialog
+      closeModal={closeModal}
+      onOK={() => {
+        if (closeModal) closeModal();
+      }}
+    >
+      <div style={{ display: "flex", flexDirection: "column", gap: "8px", alignItems: "center" }}>
+        <div style={{ fontSize: "12px", color: "#ccc" }}>
+          ({selX}, {selY}) — {hint}
+        </div>
+        <MapPreviewCanvas
+          data={data}
+          maxWidth={540}
+          maxHeight={360}
+          playerX={playerX}
+          playerY={playerY}
+          targetX={selX}
+          targetY={selY}
+          onPick={(x, y) => {
+            setSelX(x);
+            setSelY(y);
+            onPick(x, y);
+          }}
+        />
+      </div>
+    </ConfirmModal>
+  );
+}
+
 function Content() {
   const [langSetting, setLangSetting] = useState<LangSetting>(getInitialLangSetting);
   const [tab, setTab] = useState<TabKey>("quick");
@@ -861,8 +1051,11 @@ function Content() {
   // Adv tab state
   const [maps, setMaps] = useState<MapEntry[]>([]);
   const [selectedMapId, setSelectedMapId] = useState<number>(1);
+  const [mapPreview, setMapPreview] = useState<MapPreviewData | null>(null);
   const [tpX, setTpX] = useState("1");
   const [tpY, setTpY] = useState("1");
+  const [restartArmed, setRestartArmed] = useState(false);
+  const restartTimerRef = useRef<number | null>(null);
   const [switchId, setSwitchId] = useState("1");
   const [switchInfo, setSwitchInfo] = useState<{ name: string; value: boolean } | null>(null);
   const [varId, setVarId] = useState("1");
@@ -984,6 +1177,15 @@ function Content() {
     }
   }, [selectedMapId]);
 
+  const loadMapPreview = useCallback(async (mid: number) => {
+    const res = await bridgeGet(`/mapdata?id=${mid}`);
+    if (res.ok && typeof res.width === "number" && typeof res.tiles === "string") {
+      setMapPreview(res as unknown as MapPreviewData);
+    } else {
+      setMapPreview(null);
+    }
+  }, []);
+
   const loadVariablesList = useCallback(async () => {
     const res = await bridgeGet("/variables");
     if (res.ok && Array.isArray(res.items)) {
@@ -1089,8 +1291,9 @@ function Content() {
     if (tab === "adv") {
       if (maps.length === 0) loadMaps();
       if (variablesList.length === 0) loadVariablesList();
+      if (selectedMapId > 0) loadMapPreview(selectedMapId);
     }
-  }, [tab, status.inGame, itemCategory, loadParty, loadCatalog, loadMaps, loadVariablesList, maps.length, variablesList.length]);
+  }, [tab, status.inGame, itemCategory, loadParty, loadCatalog, loadMaps, loadVariablesList, loadMapPreview, maps.length, variablesList.length, selectedMapId]);
 
   const runAction = async (payload: Record<string, unknown>, toastBody?: string) => {
     const res = await sendBridgeAction(payload);
@@ -1157,17 +1360,30 @@ function Content() {
 
   const currentLayout: LayoutField[] = useMemo(() => {
     const saved = partyLayoutMap[gameStorageKey]?.[actorStorageKey];
+    let list: LayoutField[];
     if (saved && Array.isArray(saved) && saved.length > 0) {
-      // Ensure any newly introduced base fields are present
       const existingBase = new Set(saved.filter((f) => f.kind === "base").map((f) => f.key));
       const missingBase: LayoutField[] = DEFAULT_BASE_FIELDS.filter((k) => !existingBase.has(k)).map((k) => ({
         kind: "base",
         key: k,
       }));
-      return missingBase.length > 0 ? [...saved, ...missingBase] : saved;
+      list = missingBase.length > 0 ? [...saved, ...missingBase] : [...saved];
+    } else {
+      list = createDefaultLayout();
     }
-    return createDefaultLayout();
-  }, [partyLayoutMap, gameStorageKey, actorStorageKey]);
+    // Auto-merge detected customProps from the current actor
+    const detectedProps = currentActor?.customProps || [];
+    if (detectedProps.length > 0) {
+      const existingProps = new Set(list.filter((f) => f.kind === "prop").map((f) => f.key));
+      const missingProps: LayoutField[] = detectedProps
+        .filter((p) => !existingProps.has(p.key))
+        .map((p) => ({ kind: "prop", key: p.key }));
+      if (missingProps.length > 0) {
+        list = [...list, ...missingProps];
+      }
+    }
+    return list;
+  }, [partyLayoutMap, gameStorageKey, actorStorageKey, currentActor]);
 
   const updateCurrentLayout = (updater: (prev: LayoutField[]) => LayoutField[]) => {
     const nextList = updater(currentLayout);
@@ -1199,7 +1415,7 @@ function Content() {
     toaster.toast({ title: "RPGM Bridge", body: `${t.pinnedRemoved} (#${id})` });
   };
 
-  const moveLayoutField = (kind: "base" | "var", key: string, delta: -1 | 1) => {
+  const moveLayoutField = (kind: "base" | "var" | "prop", key: string, delta: -1 | 1) => {
     updateCurrentLayout((prev) => {
       const visibleIndices = prev
         .map((item, idx) => ({ item, idx }))
@@ -1220,13 +1436,13 @@ function Content() {
     });
   };
 
-  const setLayoutFieldAlias = (kind: "base" | "var", key: string, alias: string) => {
+  const setLayoutFieldAlias = (kind: "base" | "var" | "prop", key: string, alias: string) => {
     updateCurrentLayout((prev) =>
       prev.map((f) => (f.kind === kind && f.key === key ? { ...f, alias: alias || undefined } : f))
     );
   };
 
-  const setFieldHidden = (kind: "base" | "var", key: string, hidden: boolean) => {
+  const setFieldHidden = (kind: "base" | "var" | "prop", key: string, hidden: boolean) => {
     updateCurrentLayout((prev) =>
       prev.map((f) => (f.kind === kind && f.key === key ? { ...f, hidden } : f))
     );
@@ -1234,8 +1450,59 @@ function Content() {
 
   const restoreAllHiddenBaseFields = () => {
     updateCurrentLayout((prev) =>
-      prev.map((f) => (f.kind === "base" ? { ...f, hidden: false } : f))
+      prev.map((f) => (f.kind === "base" || f.kind === "prop" ? { ...f, hidden: false } : f))
     );
+  };
+
+  const commitActorCustomProp = async (propKey: string, label: string) => {
+    if (!currentActor) return;
+    const found = (currentActor.customProps || []).find((p) => p.key === propKey);
+    const original = found ? found.value : 0;
+    const raw = (customPropEdits[propKey] ?? String(original)).trim();
+    if (raw === "" || Number.isNaN(Number(raw))) {
+      setCustomPropEdits((prev) => ({ ...prev, [propKey]: String(original) }));
+      return;
+    }
+    const num = Number(raw);
+    if (num === original) return;
+    const res = await runAction(
+      { type: "set_actor_prop", id: currentActor.id, key: propKey, value: num },
+      `${label} -> ${num}`
+    );
+    if (res.ok) await loadParty();
+    else setCustomPropEdits((prev) => ({ ...prev, [propKey]: String(original) }));
+  };
+
+  const handleTwoStepRestartGame = () => {
+    if (!restartArmed) {
+      setRestartArmed(true);
+      if (restartTimerRef.current) window.clearTimeout(restartTimerRef.current);
+      restartTimerRef.current = window.setTimeout(() => setRestartArmed(false), 5000);
+      return;
+    }
+    setRestartArmed(false);
+    if (restartTimerRef.current) window.clearTimeout(restartTimerRef.current);
+
+    const runningApp = (Router as any)?.MainRunningApp;
+    const appId = runningApp?.appid;
+    const steamApps = (window as any)?.SteamClient?.Apps;
+    if (!appId || !steamApps || typeof steamApps.TerminateApp !== "function" || typeof steamApps.RunGame !== "function") {
+      toaster.toast({ title: "RPGM Bridge", body: t.restartGameUnsupported });
+      return;
+    }
+    toaster.toast({ title: "RPGM Bridge", body: t.restartGameToast });
+    try {
+      steamApps.TerminateApp(String(appId), false);
+      window.setTimeout(() => {
+        try {
+          steamApps.RunGame(String(appId), "", -1, 100);
+        } catch {
+          // ignore relaunch error
+        }
+      }, 2200);
+    } catch {
+      toaster.toast({ title: "RPGM Bridge", body: t.restartGameUnsupported });
+    }
   };
 
   const getBaseFieldDefaultLabel = (key: BaseFieldKey): string => {
@@ -1465,6 +1732,16 @@ function Content() {
             )}
           </div>
         </PanelSectionRow>
+
+        {(hasInjectedRunningWaitingRestart || hasOutdatedBridge) && (
+          <PanelSectionRow>
+            <ButtonItem layout="below" onClick={handleTwoStepRestartGame}>
+              <span style={{ color: restartArmed ? "#ff7875" : undefined }}>
+                {restartArmed ? t.btnRestartGameConfirm : t.btnRestartGame}
+              </span>
+            </ButtonItem>
+          </PanelSectionRow>
+        )}
 
         <PanelSectionRow>
           <Focusable
@@ -1776,12 +2053,16 @@ function Content() {
                   >
                     {currentLayout.map((field, fieldIdx) => {
                       const isBase = field.kind === "base";
+                      const isProp = field.kind === "prop";
+                      const isSoftRestoreOnly = isBase || isProp;
                       const isHidden = Boolean(field.hidden);
                       const baseKey = field.key as BaseFieldKey;
-                      const vid = isBase ? 0 : Number(field.key);
-                      const foundVar = isBase ? null : variablesList.find((v) => v.id === vid);
+                      const vid = field.kind === "var" ? Number(field.key) : 0;
+                      const foundVar = field.kind === "var" ? variablesList.find((v) => v.id === vid) : null;
                       const defaultName = isBase
                         ? getBaseFieldDefaultLabel(baseKey)
+                        : isProp
+                        ? field.key
                         : foundVar
                         ? `#${vid} ${foundVar.name}`
                         : `#${vid}`;
@@ -1811,7 +2092,7 @@ function Content() {
                           </div>
 
                           {isHidden ? (
-                            isBase ? (
+                            isSoftRestoreOnly ? (
                               <DialogButton
                                 style={{
                                   minWidth: 0,
@@ -1821,7 +2102,7 @@ function Content() {
                                   color: "#5ce65c",
                                   height: "30px",
                                 }}
-                                onClick={() => setFieldHidden("base", field.key, false)}
+                                onClick={() => setFieldHidden(field.kind, field.key, false)}
                               >
                                 ＋
                               </DialogButton>
@@ -1926,17 +2207,25 @@ function Content() {
                       .filter((f) => !f.hidden)
                       .map((field) => {
                         const isBase = field.kind === "base";
+                        const isProp = field.kind === "prop";
                         const baseKey = field.key as BaseFieldKey;
-                        const vid = isBase ? 0 : Number(field.key);
-                        const foundVar = isBase ? null : variablesList.find((v) => v.id === vid);
+                        const vid = field.kind === "var" ? Number(field.key) : 0;
+                        const foundVar = field.kind === "var" ? variablesList.find((v) => v.id === vid) : null;
+                        const foundProp = isProp
+                          ? (currentActor?.customProps || []).find((p) => p.key === field.key)
+                          : null;
                         const defaultName = isBase
                           ? getBaseFieldDefaultLabel(baseKey)
+                          : isProp
+                          ? field.key
                           : foundVar
                           ? `#${vid} ${foundVar.name}`
                           : `#${vid}`;
                         const displayLabel = field.alias && field.alias.trim() ? field.alias.trim() : defaultName;
                         const valueStr = isBase
                           ? actorForm[baseKey]
+                          : isProp
+                          ? customPropEdits[field.key] ?? String(foundProp?.value ?? 0)
                           : pinnedEdits[vid] ?? String(foundVar?.value ?? 0);
 
                         return (
@@ -1952,7 +2241,7 @@ function Content() {
                             <div
                               style={{
                                 fontSize: "11px",
-                                color: isBase ? "#ccc" : "#80d4ff",
+                                color: isBase ? "#ccc" : isProp ? "#a8ff78" : "#80d4ff",
                                 fontWeight: 600,
                                 overflow: "hidden",
                                 textOverflow: "ellipsis",
@@ -1966,17 +2255,21 @@ function Content() {
                               onChange={(e) => {
                                 if (isBase) {
                                   setActorForm({ ...actorForm, [baseKey]: e.target.value });
+                                } else if (isProp) {
+                                  setCustomPropEdits({ ...customPropEdits, [field.key]: e.target.value });
                                 } else {
                                   setPinnedEdits({ ...pinnedEdits, [vid]: e.target.value });
                                 }
                               }}
                               onBlur={() => {
                                 if (isBase) commitActorField(baseKey);
+                                else if (isProp) commitActorCustomProp(field.key, displayLabel);
                                 else commitPinnedVar(vid, displayLabel);
                               }}
                               onKeyDown={(e: any) => {
                                 if (e && e.key === "Enter") {
                                   if (isBase) commitActorField(baseKey);
+                                  else if (isProp) commitActorCustomProp(field.key, displayLabel);
                                   else commitPinnedVar(vid, displayLabel);
                                 }
                               }}
@@ -1988,10 +2281,10 @@ function Content() {
                 )}
               </PanelSectionRow>
 
-              {editLayoutMode && currentLayout.some((f) => f.kind === "base" && f.hidden) && (
+              {editLayoutMode && currentLayout.some((f) => (f.kind === "base" || f.kind === "prop") && f.hidden) && (
                 <PanelSectionRow>
                   <ButtonItem layout="below" onClick={restoreAllHiddenBaseFields}>
-                    {t.btnRestoreHidden} ({currentLayout.filter((f) => f.kind === "base" && f.hidden).length})
+                    {t.btnRestoreHidden} ({currentLayout.filter((f) => (f.kind === "base" || f.kind === "prop") && f.hidden).length})
                   </ButtonItem>
                 </PanelSectionRow>
               )}
@@ -2000,46 +2293,7 @@ function Content() {
         </PanelSection>
       )}
 
-      {/* 分頁 2 延伸 A：角色自動偵測的額外數值屬性 */}
-      {status.inGame && tab === "party" && currentActor && (currentActor.customProps || []).length > 0 && (
-        <PanelSection title={t.secActorCustomProps}>
-          <PanelSectionRow>
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-                gap: "6px",
-                width: "100%",
-              }}
-            >
-              {(currentActor.customProps || []).map((prop) => (
-                <div key={`${currentActor.id}-${prop.key}`} style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: "11px", color: "#ccc", marginBottom: "2px" }}>{prop.key}</div>
-                  <TextField
-                    value={customPropEdits[prop.key] ?? String(prop.value)}
-                    onChange={(e) =>
-                      setCustomPropEdits({ ...customPropEdits, [prop.key]: e.target.value })
-                    }
-                    onBlur={async () => {
-                      const raw = (customPropEdits[prop.key] ?? String(prop.value)).trim();
-                      if (raw === "" || Number.isNaN(Number(raw))) return;
-                      const num = Number(raw);
-                      if (num === prop.value) return;
-                      await runAction(
-                        { type: "set_actor_prop", id: currentActor.id, key: prop.key, value: num },
-                        `${t.propUpdated}: ${prop.key} = ${num}`
-                      );
-                      await loadParty();
-                    }}
-                  />
-                </div>
-              ))}
-            </div>
-          </PanelSectionRow>
-        </PanelSection>
-      )}
-
-      {/* 分頁 2 延伸 B：搜尋並新增變數到此角色 */}
+      {/* 分頁 2 延伸：搜尋並新增變數到此角色 */}
       {status.inGame && tab === "party" && currentActor && (
         <PanelSection title={t.secAddVarToActor}>
 
@@ -2397,9 +2651,63 @@ function Content() {
                     label={t.selectMap}
                     rgOptions={maps.map((m) => ({ data: m.id, label: `#${m.id} ${m.name}` }))}
                     selectedOption={selectedMapId}
-                    onChange={(opt) => setSelectedMapId(Number(opt.data))}
+                    onChange={(opt) => {
+                      const nextId = Number(opt.data);
+                      setSelectedMapId(nextId);
+                      loadMapPreview(nextId);
+                    }}
                   />
                 </PanelSectionRow>
+                {mapPreview && mapPreview.id === selectedMapId && (
+                  <>
+                    <PanelSectionRow>
+                      <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: "6px" }}>
+                        <div style={{ fontSize: "11px", color: "#aaa", lineHeight: 1.4 }}>
+                          {t.mapPreviewHint}
+                        </div>
+                        <MapPreviewCanvas
+                          data={mapPreview}
+                          maxWidth={268}
+                          maxHeight={200}
+                          playerX={status.mapId === mapPreview.id ? status.x : undefined}
+                          playerY={status.mapId === mapPreview.id ? status.y : undefined}
+                          targetX={Number(tpX || 0)}
+                          targetY={Number(tpY || 0)}
+                          onPick={(x, y) => {
+                            setTpX(String(x));
+                            setTpY(String(y));
+                          }}
+                        />
+                      </div>
+                    </PanelSectionRow>
+                    <PanelSectionRow>
+                      <ButtonItem
+                        layout="below"
+                        onClick={() => {
+                          const mapName = maps.find((m) => m.id === mapPreview.id)?.name || "";
+                          showModal(
+                            <ExpandedMapModal
+                              title={mapName}
+                              hint={t.mapPreviewHint}
+                              closeText={t.mapModalClose}
+                              data={mapPreview}
+                              playerX={status.mapId === mapPreview.id ? status.x : undefined}
+                              playerY={status.mapId === mapPreview.id ? status.y : undefined}
+                              initialX={Number(tpX || 0)}
+                              initialY={Number(tpY || 0)}
+                              onPick={(x, y) => {
+                                setTpX(String(x));
+                                setTpY(String(y));
+                              }}
+                            />
+                          );
+                        }}
+                      >
+                        {t.btnExpandMap}
+                      </ButtonItem>
+                    </PanelSectionRow>
+                  </>
+                )}
                 <PanelSectionRow>
                   <TextField label={t.coordX} value={tpX} onChange={(e) => setTpX(e.target.value)} />
                 </PanelSectionRow>
@@ -2645,11 +2953,20 @@ function Content() {
                     </ButtonItem>
                   </PanelSectionRow>
                   {g.injected && (
-                    <PanelSectionRow>
-                      <ButtonItem layout="below" onClick={() => handleUpdateBridge(g)}>
-                        {t.btnUpdateBridge}
-                      </ButtonItem>
-                    </PanelSectionRow>
+                    <>
+                      <PanelSectionRow>
+                        <ButtonItem layout="below" onClick={() => handleUpdateBridge(g)}>
+                          {t.btnUpdateBridge}
+                        </ButtonItem>
+                      </PanelSectionRow>
+                      <PanelSectionRow>
+                        <ButtonItem layout="below" onClick={handleTwoStepRestartGame}>
+                          <span style={{ color: restartArmed ? "#ff7875" : undefined }}>
+                            {restartArmed ? t.btnRestartGameConfirm : t.btnRestartGame}
+                          </span>
+                        </ButtonItem>
+                      </PanelSectionRow>
+                    </>
                   )}
                 </React.Fragment>
               ))
