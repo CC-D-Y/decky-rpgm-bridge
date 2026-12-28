@@ -1175,11 +1175,13 @@ function MapPreviewCanvas({
         >
           <div
             style={{
+              width: "max-content",
               minWidth: "100%",
+              height: "max-content",
               minHeight: "100%",
               display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
+              padding: "8px",
+              boxSizing: "border-box",
             }}
           >
             <canvas
@@ -1190,6 +1192,7 @@ function MapPreviewCanvas({
               style={{
                 width: `${canvasW}px`,
                 height: `${canvasH}px`,
+                margin: "auto",
                 flexShrink: 0,
                 cursor: "crosshair",
                 imageRendering: "pixelated",
@@ -1296,8 +1299,8 @@ function ExpandedMapModal({
     requestAnimationFrame(() => {
       const el = scrollRef.current;
       if (!el) return;
-      const targetLeft = Math.max(0, tx * ts + ts / 2 - el.clientWidth / 2);
-      const targetTop = Math.max(0, ty * ts + ts / 2 - el.clientHeight / 2);
+      const targetLeft = Math.max(0, 8 + tx * ts + ts / 2 - el.clientWidth / 2);
+      const targetTop = Math.max(0, 8 + ty * ts + ts / 2 - el.clientHeight / 2);
       el.scrollLeft = targetLeft;
       el.scrollTop = targetTop;
     });
@@ -1310,8 +1313,8 @@ function ExpandedMapModal({
     let focusX = playerX !== undefined ? playerX : selX;
     let focusY = playerY !== undefined ? playerY : selY;
     if (el && tileSize > fitTileSize) {
-      focusX = (el.scrollLeft + el.clientWidth / 2) / tileSize;
-      focusY = (el.scrollTop + el.clientHeight / 2) / tileSize;
+      focusX = (el.scrollLeft + el.clientWidth / 2 - 8) / tileSize;
+      focusY = (el.scrollTop + el.clientHeight / 2 - 8) / tileSize;
     }
     setTileSize(clamped);
     if (clamped > fitTileSize) {
