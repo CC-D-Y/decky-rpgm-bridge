@@ -271,7 +271,15 @@
             const fs = require("fs");
             const path = require("path");
             const baseDir = process.cwd();
+            const mainDir =
+                typeof process !== "undefined" &&
+                process.mainModule &&
+                process.mainModule.filename
+                    ? path.dirname(process.mainModule.filename)
+                    : baseDir;
             const candidates = [
+                path.join(mainDir, "data", filename),
+                path.join(mainDir, "www", "data", filename),
                 path.join(baseDir, "www", "data", filename),
                 path.join(baseDir, "data", filename),
             ];
@@ -292,7 +300,7 @@
             const data = Array.isArray(mapJson.data) ? mapJson.data : [];
             const size = width * height;
 
-            // Build compact tile occupancy string: '1' = ground tile present, '2' = upper/object tile, '0' = empty
+            // '0' = empty, '1' = ground floor, '2' = wall/object overlay
             const tiles = new Array(size);
             for (let i = 0; i < size; i++) {
                 const layer0 = data[i] || 0;
@@ -309,11 +317,26 @@
                 for (let i = 1; i < mapJson.events.length; i++) {
                     const ev = mapJson.events[i];
                     if (!ev) continue;
+                    let isTransfer = false;
+                    if (Array.isArray(ev.pages)) {
+                        for (let p = 0; p < ev.pages.length && !isTransfer; p++) {
+                            const page = ev.pages[p];
+                            if (page && Array.isArray(page.list)) {
+                                for (let c = 0; c < page.list.length; c++) {
+                                    if (page.list[c] && page.list[c].code === 201) {
+                                        isTransfer = true;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
                     events.push({
                         id: ev.id,
                         name: ev.name ? String(ev.name).trim() : "",
                         x: Number(ev.x || 0),
                         y: Number(ev.y || 0),
+                        isTransfer,
                     });
                 }
             }

@@ -173,7 +173,15 @@ const I18N: Record<Lang, Record<string, string>> = {
     btnRestartGameConfirm: "再按一次確定重啟（未存檔會遺失）",
     restartGameToast: "正在透過 Steam 重新啟動遊戲...",
     restartGameUnsupported: "找不到執行中的 Steam 遊戲 AppID，請手動重開遊戲",
-    mapPreviewHint: "點擊迷你地圖任一格選取座標（淺色地板 / 黃點事件 / 綠點目前位置 / 紅框目標）",
+    mapPreviewHint: "點擊地圖任一格選取目標座標",
+    mapSearchPlaceholder: "搜尋地圖名稱或 ID",
+    mapCurrentBadge: "目前",
+    mapLegendFloor: "地板",
+    mapLegendDoor: "門/傳送",
+    mapLegendEvent: "事件",
+    mapLegendPlayer: "目前",
+    mapLegendTarget: "目標",
+    mapEventAtPos: "事件",
     btnExpandMap: "🔍 放大檢視地圖",
     mapModalClose: "關閉",
     inBattleBadge: "戰鬥中",
@@ -361,7 +369,15 @@ const I18N: Record<Lang, Record<string, string>> = {
     btnRestartGameConfirm: "再按一次确定重启（未存档会丢失）",
     restartGameToast: "正在通过 Steam 重新启动游戏...",
     restartGameUnsupported: "找不到运行中的 Steam 游戏 AppID，请手动重启游戏",
-    mapPreviewHint: "点击迷你地图任一格选取坐标（浅色地板 / 黄点事件 / 绿点当前位置 / 红框目标）",
+    mapPreviewHint: "点击地图任一格选取目标坐标",
+    mapSearchPlaceholder: "搜索地图名称或 ID",
+    mapCurrentBadge: "当前",
+    mapLegendFloor: "地板",
+    mapLegendDoor: "门/传送",
+    mapLegendEvent: "事件",
+    mapLegendPlayer: "当前",
+    mapLegendTarget: "目标",
+    mapEventAtPos: "事件",
     btnExpandMap: "🔍 放大查看地图",
     mapModalClose: "关闭",
     inBattleBadge: "战斗中",
@@ -542,7 +558,15 @@ const I18N: Record<Lang, Record<string, string>> = {
     btnRestartGameConfirm: "Click again to confirm (unsaved progress lost)",
     restartGameToast: "Restarting game via Steam...",
     restartGameUnsupported: "Running Steam AppID not found. Please restart manually.",
-    mapPreviewHint: "Tap minimap to pick target (light=floor, yellow=event, green=player, red=target)",
+    mapPreviewHint: "Tap any tile to pick target coordinates",
+    mapSearchPlaceholder: "Search map name or ID",
+    mapCurrentBadge: "Current",
+    mapLegendFloor: "Floor",
+    mapLegendDoor: "Door/Exit",
+    mapLegendEvent: "Event",
+    mapLegendPlayer: "You",
+    mapLegendTarget: "Target",
+    mapEventAtPos: "Event",
     btnExpandMap: "🔍 Expand Map View",
     mapModalClose: "Close",
     inBattleBadge: "In Battle",
@@ -792,7 +816,7 @@ interface MapPreviewData {
   width: number;
   height: number;
   tiles: string;
-  events: { id: number; name: string; x: number; y: number }[];
+  events: { id: number; name: string; x: number; y: number; isTransfer?: boolean }[];
 }
 
 const scanRunningGames = callable<[], { ok: boolean; games: GameEntry[] }>("scan_running_games");
@@ -853,6 +877,7 @@ function MapPreviewCanvas({
   playerY,
   targetX,
   targetY,
+  legendLabels,
   onPick,
 }: {
   data: MapPreviewData;
@@ -862,15 +887,21 @@ function MapPreviewCanvas({
   playerY?: number;
   targetX: number;
   targetY: number;
+  legendLabels?: { floor: string; door: string; event: string; player: string; target: string; eventPrefix: string };
   onPick: (x: number, y: number) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const tileSize = Math.max(
-    2,
-    Math.min(18, Math.floor(Math.min(maxWidth / Math.max(1, data.width), maxHeight / Math.max(1, data.height))))
+    3,
+    Math.min(20, Math.floor(Math.min(maxWidth / Math.max(1, data.width), maxHeight / Math.max(1, data.height))))
   );
   const canvasW = Math.max(1, data.width * tileSize);
   const canvasH = Math.max(1, data.height * tileSize);
+
+  const eventAtTarget = useMemo(
+    () => data.events.find((ev) => ev.x === targetX && ev.y === targetY),
+    [data.events, targetX, targetY]
+  );
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -878,40 +909,71 @@ function MapPreviewCanvas({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    ctx.fillStyle = "#16181d";
+    // Dark slate background (empty / void)
+    ctx.fillStyle = "#0f172a";
     ctx.fillRect(0, 0, canvasW, canvasH);
 
+    // Draw floor & wall/object tiles
     for (let y = 0; y < data.height; y++) {
       for (let x = 0; x < data.width; x++) {
         const ch = data.tiles[y * data.width + x];
         if (ch === "1") {
-          ctx.fillStyle = "#4b5563";
+          ctx.fillStyle = "#475569";
           ctx.fillRect(x * tileSize, y * tileSize, tileSize, tileSize);
         } else if (ch === "2") {
-          ctx.fillStyle = "#6b7280";
+          ctx.fillStyle = "#94a3b8";
           ctx.fillRect(x * tileSize, y * tileSize, tileSize, tileSize);
         }
       }
     }
 
-    // Events (yellow)
-    ctx.fillStyle = "#f5c542";
-    data.events.forEach((ev) => {
-      const pad = tileSize >= 6 ? 1 : 0;
-      ctx.fillRect(ev.x * tileSize + pad, ev.y * tileSize + pad, Math.max(2, tileSize - pad * 2), Math.max(2, tileSize - pad * 2));
-    });
-
-    // Current player position (green)
-    if (playerX !== undefined && playerY !== undefined) {
-      ctx.fillStyle = "#5ce65c";
-      ctx.fillRect(playerX * tileSize, playerY * tileSize, tileSize, tileSize);
+    // Subtle grid lines when tiles are large enough
+    if (tileSize >= 7) {
+      ctx.strokeStyle = "rgba(15, 23, 42, 0.32)";
+      ctx.lineWidth = 1;
+      for (let x = 0; x <= data.width; x++) {
+        ctx.beginPath();
+        ctx.moveTo(x * tileSize + 0.5, 0);
+        ctx.lineTo(x * tileSize + 0.5, canvasH);
+        ctx.stroke();
+      }
+      for (let y = 0; y <= data.height; y++) {
+        ctx.beginPath();
+        ctx.moveTo(0, y * tileSize + 0.5);
+        ctx.lineTo(canvasW, y * tileSize + 0.5);
+        ctx.stroke();
+      }
     }
 
-    // Selected target (red outline)
+    // Draw events: blue for transfer/doors, yellow for NPCs/chests
+    data.events.forEach((ev) => {
+      const pad = tileSize >= 6 ? 1 : 0;
+      const sz = Math.max(2, tileSize - pad * 2);
+      ctx.fillStyle = ev.isTransfer ? "#38bdf8" : "#facc15";
+      ctx.fillRect(ev.x * tileSize + pad, ev.y * tileSize + pad, sz, sz);
+    });
+
+    // Current player position (bright green circle with white border)
+    if (playerX !== undefined && playerY !== undefined) {
+      const cx = playerX * tileSize + tileSize / 2;
+      const cy = playerY * tileSize + tileSize / 2;
+      const r = Math.max(2.5, tileSize * 0.42);
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fillStyle = "#4ade80";
+      ctx.fill();
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+
+    // Selected target crosshair + red box
     if (targetX >= 0 && targetX < data.width && targetY >= 0 && targetY < data.height) {
-      ctx.strokeStyle = "#ff4d4f";
+      const tx = targetX * tileSize;
+      const ty = targetY * tileSize;
+      ctx.strokeStyle = "#f87171";
       ctx.lineWidth = Math.max(2, Math.floor(tileSize / 3));
-      ctx.strokeRect(targetX * tileSize + 1, targetY * tileSize + 1, Math.max(2, tileSize - 2), Math.max(2, tileSize - 2));
+      ctx.strokeRect(tx + 1, ty + 1, Math.max(2, tileSize - 2), Math.max(2, tileSize - 2));
     }
   }, [data, tileSize, canvasW, canvasH, playerX, playerY, targetX, targetY]);
 
@@ -927,22 +989,47 @@ function MapPreviewCanvas({
   };
 
   return (
-    <div style={{ display: "flex", justifyContent: "center", width: "100%", overflow: "auto" }}>
-      <canvas
-        ref={canvasRef}
-        width={canvasW}
-        height={canvasH}
-        onClick={handleClick}
-        style={{
-          width: `${canvasW}px`,
-          height: `${canvasH}px`,
-          maxWidth: "100%",
-          border: "1px solid #444",
-          borderRadius: "4px",
-          cursor: "crosshair",
-          imageRendering: "pixelated",
-        }}
-      />
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "5px", width: "100%" }}>
+      <div style={{ display: "flex", justifyContent: "center", width: "100%", overflow: "auto" }}>
+        <canvas
+          ref={canvasRef}
+          width={canvasW}
+          height={canvasH}
+          onClick={handleClick}
+          style={{
+            width: `${canvasW}px`,
+            height: `${canvasH}px`,
+            maxWidth: "100%",
+            border: "1px solid #475569",
+            borderRadius: "6px",
+            cursor: "crosshair",
+            imageRendering: "pixelated",
+          }}
+        />
+      </div>
+      {eventAtTarget && (
+        <div style={{ fontSize: "11px", color: eventAtTarget.isTransfer ? "#38bdf8" : "#facc15", fontWeight: 600 }}>
+          {legendLabels?.eventPrefix || "Event"} #{eventAtTarget.id}: {eventAtTarget.name || "(Unnamed)"} ({targetX}, {targetY})
+        </div>
+      )}
+      {legendLabels && (
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            justifyContent: "center",
+            gap: "8px",
+            fontSize: "10px",
+            color: "#cbd5e1",
+          }}
+        >
+          <span><span style={{ color: "#475569" }}>■</span> {legendLabels.floor}</span>
+          <span><span style={{ color: "#38bdf8" }}>■</span> {legendLabels.door}</span>
+          <span><span style={{ color: "#facc15" }}>■</span> {legendLabels.event}</span>
+          <span><span style={{ color: "#4ade80" }}>●</span> {legendLabels.player}</span>
+          <span><span style={{ color: "#f87171" }}>□</span> {legendLabels.target}</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -951,6 +1038,7 @@ function ExpandedMapModal({
   title,
   hint,
   closeText,
+  legendLabels,
   data,
   playerX,
   playerY,
@@ -962,6 +1050,7 @@ function ExpandedMapModal({
   title: string;
   hint: string;
   closeText: string;
+  legendLabels: { floor: string; door: string; event: string; player: string; target: string; eventPrefix: string };
   data: MapPreviewData;
   playerX?: number;
   playerY?: number;
@@ -988,12 +1077,13 @@ function ExpandedMapModal({
         </div>
         <MapPreviewCanvas
           data={data}
-          maxWidth={540}
+          maxWidth={560}
           maxHeight={360}
           playerX={playerX}
           playerY={playerY}
           targetX={selX}
           targetY={selY}
+          legendLabels={legendLabels}
           onPick={(x, y) => {
             setSelX(x);
             setSelY(y);
@@ -1006,7 +1096,7 @@ function ExpandedMapModal({
 }
 
 let persistedTab: TabKey = "quick";
-let persistedMapId: number = 1;
+let persistedMapId: number = 0;
 
 function Content() {
   const [langSetting, setLangSetting] = useState<LangSetting>(getInitialLangSetting);
@@ -1060,6 +1150,7 @@ function Content() {
 
   // Adv tab state
   const [maps, setMaps] = useState<MapEntry[]>([]);
+  const [mapSearch, setMapSearch] = useState("");
   const [selectedMapId, setSelectedMapIdRaw] = useState<number>(persistedMapId);
   const setSelectedMapId = useCallback((id: number) => {
     persistedMapId = id;
@@ -1185,11 +1276,15 @@ function Content() {
     if (res.ok && Array.isArray(res.maps)) {
       const list = res.maps as MapEntry[];
       setMaps(list);
-      if (list.length > 0 && !list.some((m) => m.id === selectedMapId)) {
-        setSelectedMapId(list[0].id);
+      if (selectedMapId === 0) {
+        if (status.mapId && list.some((m) => m.id === status.mapId)) {
+          setSelectedMapId(status.mapId);
+        } else if (list.length > 0) {
+          setSelectedMapId(list[0].id);
+        }
       }
     }
-  }, [selectedMapId]);
+  }, [selectedMapId, setSelectedMapId, status.mapId]);
 
   const loadMapPreview = useCallback(async (mid: number) => {
     const res = await bridgeGet(`/mapdata?id=${mid}`);
@@ -1305,9 +1400,13 @@ function Content() {
     if (tab === "adv") {
       if (maps.length === 0) loadMaps();
       if (variablesList.length === 0) loadVariablesList();
-      if (selectedMapId > 0) loadMapPreview(selectedMapId);
+      const targetMid = selectedMapId > 0 ? selectedMapId : status.mapId || 0;
+      if (targetMid > 0) {
+        if (selectedMapId === 0) setSelectedMapId(targetMid);
+        loadMapPreview(targetMid);
+      }
     }
-  }, [tab, status.inGame, itemCategory, loadParty, loadCatalog, loadMaps, loadVariablesList, loadMapPreview, maps.length, variablesList.length, selectedMapId]);
+  }, [tab, status.inGame, status.mapId, itemCategory, loadParty, loadCatalog, loadMaps, loadVariablesList, loadMapPreview, maps.length, variablesList.length, selectedMapId, setSelectedMapId]);
 
   const runAction = async (payload: Record<string, unknown>, toastBody?: string) => {
     const res = await sendBridgeAction(payload);
@@ -1581,6 +1680,25 @@ function Content() {
       ? variablesList.filter((v) => normalizeSearchText(v.name).includes(kw) || String(v.id) === varSearch.trim())
       : variablesList;
   }, [variablesList, varSearch]);
+
+  const filteredMaps = useMemo(() => {
+    const kw = normalizeSearchText(mapSearch.trim());
+    return kw
+      ? maps.filter((m) => normalizeSearchText(m.name).includes(kw) || String(m.id) === mapSearch.trim())
+      : maps;
+  }, [maps, mapSearch]);
+
+  const mapLegendLabels = useMemo(
+    () => ({
+      floor: t.mapLegendFloor,
+      door: t.mapLegendDoor,
+      event: t.mapLegendEvent,
+      player: t.mapLegendPlayer,
+      target: t.mapLegendTarget,
+      eventPrefix: t.mapEventAtPos,
+    }),
+    [t]
+  );
 
   type ActorFieldKey = "level" | "exp" | "hp" | "mhp" | "mp" | "mmp" | "atk" | "def" | "mat" | "mdf" | "agi" | "luk";
 
@@ -2660,33 +2778,25 @@ function Content() {
             </PanelSectionRow>
             {maps.length > 0 && (
               <>
-                <PanelSectionRow>
-                  <DropdownItem
-                    label={t.selectMap}
-                    rgOptions={maps.map((m) => ({ data: m.id, label: `#${m.id} ${m.name}` }))}
-                    selectedOption={selectedMapId}
-                    onChange={(opt) => {
-                      const nextId = Number(opt.data);
-                      setSelectedMapId(nextId);
-                      loadMapPreview(nextId);
-                    }}
-                  />
-                </PanelSectionRow>
                 {mapPreview && mapPreview.id === selectedMapId && (
                   <>
                     <PanelSectionRow>
                       <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: "6px" }}>
+                        <div style={{ fontSize: "12px", fontWeight: 700, color: "#80d4ff" }}>
+                          #{mapPreview.id} {maps.find((m) => m.id === mapPreview.id)?.name || ""} ({mapPreview.width}x{mapPreview.height})
+                        </div>
                         <div style={{ fontSize: "11px", color: "#aaa", lineHeight: 1.4 }}>
                           {t.mapPreviewHint}
                         </div>
                         <MapPreviewCanvas
                           data={mapPreview}
-                          maxWidth={268}
-                          maxHeight={200}
+                          maxWidth={272}
+                          maxHeight={210}
                           playerX={status.mapId === mapPreview.id ? status.x : undefined}
                           playerY={status.mapId === mapPreview.id ? status.y : undefined}
                           targetX={Number(tpX || 0)}
                           targetY={Number(tpY || 0)}
+                          legendLabels={mapLegendLabels}
                           onPick={(x, y) => {
                             setTpX(String(x));
                             setTpY(String(y));
@@ -2704,6 +2814,7 @@ function Content() {
                               title={mapName}
                               hint={t.mapPreviewHint}
                               closeText={t.mapModalClose}
+                              legendLabels={mapLegendLabels}
                               data={mapPreview}
                               playerX={status.mapId === mapPreview.id ? status.x : undefined}
                               playerY={status.mapId === mapPreview.id ? status.y : undefined}
@@ -2722,11 +2833,15 @@ function Content() {
                     </PanelSectionRow>
                   </>
                 )}
+
                 <PanelSectionRow>
-                  <TextField label={t.coordX} value={tpX} onChange={(e) => setTpX(e.target.value)} />
-                </PanelSectionRow>
-                <PanelSectionRow>
-                  <TextField label={t.coordY} value={tpY} onChange={(e) => setTpY(e.target.value)} />
+                  <Focusable
+                    style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px", width: "100%" }}
+                    flow-children="horizontal"
+                  >
+                    <TextField label={t.coordX} value={tpX} onChange={(e) => setTpX(e.target.value)} />
+                    <TextField label={t.coordY} value={tpY} onChange={(e) => setTpY(e.target.value)} />
+                  </Focusable>
                 </PanelSectionRow>
                 <PanelSectionRow>
                   <ButtonItem
@@ -2743,6 +2858,40 @@ function Content() {
                     {t.teleportBtn}
                   </ButtonItem>
                 </PanelSectionRow>
+
+                <PanelSectionRow>
+                  <TextField
+                    label={t.mapSearchPlaceholder}
+                    value={mapSearch}
+                    onChange={(e) => setMapSearch(e.target.value)}
+                  />
+                </PanelSectionRow>
+                {mapSearch !== "" && (
+                  <PanelSectionRow>
+                    <ButtonItem layout="below" onClick={() => setMapSearch("")}>
+                      {t.btnClear}
+                    </ButtonItem>
+                  </PanelSectionRow>
+                )}
+                {filteredMaps.slice(0, 20).map((m) => {
+                  const isSel = m.id === selectedMapId;
+                  const isCur = m.id === status.mapId;
+                  return (
+                    <PanelSectionRow key={`map-item-${m.id}`}>
+                      <ButtonItem
+                        layout="below"
+                        onClick={() => {
+                          setSelectedMapId(m.id);
+                          loadMapPreview(m.id);
+                        }}
+                      >
+                        <span style={{ color: isSel ? "#80d4ff" : undefined, fontWeight: isSel ? 700 : 400 }}>
+                          {isSel ? "▶ " : ""}#{m.id} {m.name} {isCur ? `[${t.mapCurrentBadge}]` : ""}
+                        </span>
+                      </ButtonItem>
+                    </PanelSectionRow>
+                  );
+                })}
               </>
             )}
           </PanelSection>
