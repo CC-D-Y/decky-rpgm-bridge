@@ -1744,7 +1744,7 @@ function Content() {
                       padding: "4px 0",
                     }}
                   >
-                    {currentLayout.map((field) => {
+                    {currentLayout.map((field, fieldIdx) => {
                       const isBase = field.kind === "base";
                       const isHidden = Boolean(field.hidden);
                       const baseKey = field.key as BaseFieldKey;
@@ -1777,7 +1777,7 @@ function Content() {
                               whiteSpace: "nowrap",
                             }}
                           >
-                            {`${t.renamePrefix}${defaultName}`}
+                            {`${fieldIdx + 1}：${defaultName}`}
                           </div>
 
                           {isHidden ? (
@@ -1840,8 +1840,8 @@ function Content() {
                             <Focusable
                               style={{
                                 display: "grid",
-                                gridTemplateColumns: "1fr 30px 30px 30px",
-                                gap: "4px",
+                                gridTemplateColumns: "1fr 26px 26px 26px 26px",
+                                gap: "3px",
                                 width: "100%",
                                 alignItems: "center",
                               }}
@@ -1851,6 +1851,12 @@ function Content() {
                                 value={field.alias ?? ""}
                                 onChange={(e) => setLayoutFieldAlias(field.kind, field.key, e.target.value)}
                               />
+                              <DialogButton
+                                style={{ minWidth: 0, padding: 0, fontSize: "12px", height: "32px" }}
+                                onClick={() => setLayoutFieldAlias(field.kind, field.key, "")}
+                              >
+                                ↻
+                              </DialogButton>
                               <DialogButton
                                 style={{ minWidth: 0, padding: 0, fontSize: "11px", height: "32px" }}
                                 onClick={() => moveLayoutField(field.kind, field.key, -1)}
@@ -1864,13 +1870,7 @@ function Content() {
                                 ↓
                               </DialogButton>
                               <DialogButton
-                                style={{
-                                  minWidth: 0,
-                                  padding: 0,
-                                  fontSize: "11px",
-                                  height: "32px",
-                                  color: isBase ? "#f5c542" : "#ff7875",
-                                }}
+                                style={{ minWidth: 0, padding: 0, fontSize: "11px", height: "32px" }}
                                 onClick={() => setFieldHidden(field.kind, field.key, true)}
                               >
                                 ✕
