@@ -19,7 +19,7 @@
 
     const PORT = 45910;
     const HOST = "127.0.0.1";
-    const BRIDGE_VERSION = "1.3.3";
+    const BRIDGE_VERSION = "1.3.4";
 
     const state = {
         godMode: false,
@@ -363,7 +363,7 @@
                         const nm = db && db.name ? String(db.name).trim() : "Armor#" + arId;
                         const qty = Number(p[2]) === 0 ? Number(p[3] || 1) : null;
                         found.push(qty !== null && qty > 1 ? nm + " x" + qty : nm);
-                    } else if (cmd.code === 117 && depth < 2) {
+                    } else if (cmd.code === 117 && depth < 4) {
                         const ceId = Number(p[0] || 0);
                         if (
                             ceId > 0 &&
@@ -426,13 +426,53 @@
                 for (let i = 1; i < mapJson.events.length; i++) {
                     const ev = mapJson.events[i];
                     if (!ev) continue;
+
+                    const liveEv =
+                        isCurrentMap && typeof $gameMap.event === "function"
+                            ? $gameMap.event(ev.id)
+                            : null;
+
+                    let sourceEv = ev;
+                    if (liveEv && typeof liveEv.event === "function") {
+                        const resolved = liveEv.event();
+                        if (resolved && Array.isArray(resolved.pages)) {
+                            sourceEv = resolved;
+                        }
+                    } else if (
+                        !isCurrentMap &&
+                        typeof $dataTemplateEvents !== "undefined" &&
+                        Array.isArray($dataTemplateEvents) &&
+                        ev.note
+                    ) {
+                        const teMatch = String(ev.note).match(/<TE:([^>]+)>/i);
+                        if (teMatch && teMatch[1]) {
+                            const key = teMatch[1].trim();
+                            const numId = Number(key);
+                            let tmpl = null;
+                            if (Number.isFinite(numId) && numId > 0 && $dataTemplateEvents[numId]) {
+                                tmpl = $dataTemplateEvents[numId];
+                            } else {
+                                for (let tIdx = 1; tIdx < $dataTemplateEvents.length; tIdx++) {
+                                    const cand = $dataTemplateEvents[tIdx];
+                                    if (cand && cand.name && String(cand.name).trim() === key) {
+                                        tmpl = cand;
+                                        break;
+                                    }
+                                }
+                            }
+                            if (tmpl && Array.isArray(tmpl.pages)) {
+                                sourceEv = tmpl;
+                            }
+                        }
+                    }
+
                     let isTransfer = false;
                     let isHidden = false;
                     const rewardSet = {};
                     const rewards = [];
-                    if (Array.isArray(ev.pages)) {
-                        for (let p = 0; p < ev.pages.length; p++) {
-                            const page = ev.pages[p];
+                    if (Array.isArray(sourceEv.pages)) {
+                        for (let p = 0; p < sourceEv.pages.length; p++) {
+                            const page = sourceEv.pages[p];
                             if (!page) continue;
                             if (Array.isArray(page.list)) {
                                 for (let c = 0; c < page.list.length; c++) {
@@ -466,7 +506,6 @@
                     let evY = Number(ev.y || 0);
 
                     if (isCurrentMap && typeof $gameMap.event === "function") {
-                        const liveEv = $gameMap.event(ev.id);
                         if (liveEv) {
                             if (typeof liveEv.x === "number") evX = liveEv.x;
                             if (typeof liveEv.y === "number") evY = liveEv.y;
@@ -484,11 +523,11 @@
                         typeof $gameSelfSwitches !== "undefined" &&
                         $gameSelfSwitches &&
                         typeof $gameSelfSwitches.value === "function" &&
-                        Array.isArray(ev.pages) &&
-                        ev.pages.length > 1
+                        Array.isArray(sourceEv.pages) &&
+                        sourceEv.pages.length > 1
                     ) {
-                        for (let p = ev.pages.length - 1; p >= 0; p--) {
-                            const page = ev.pages[p];
+                        for (let p = sourceEv.pages.length - 1; p >= 0; p--) {
+                            const page = sourceEv.pages[p];
                             const cond = page && page.conditions;
                             if (
                                 cond &&

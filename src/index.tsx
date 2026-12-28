@@ -28,7 +28,7 @@ const STORAGE_LANG_KEY = "decky_rpgm_bridge_lang";
 const STORAGE_PINNED_VARS_KEY = "decky_rpgm_bridge_pinned_vars_v1";
 const STORAGE_PARTY_LAYOUT_KEY = "decky_rpgm_bridge_party_layout_v2";
 const STORAGE_FAST_TP_KEY = "decky_rpgm_bridge_fast_tp";
-const EXPECTED_BRIDGE_VERSION = "1.3.3";
+const EXPECTED_BRIDGE_VERSION = "1.3.4";
 
 type BaseFieldKey = "level" | "exp" | "hp" | "mhp" | "mp" | "mmp" | "atk" | "def" | "mat" | "mdf" | "agi" | "luk";
 
