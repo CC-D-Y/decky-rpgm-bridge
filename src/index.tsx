@@ -2932,29 +2932,11 @@ function Content() {
         </PanelSection>
       )}
 
-      {/* 分頁 4：地圖（緊湊一屏顯示：目前地圖、迷你地圖、立即傳送與放大檢視無需捲動） */}
+      {/* 分頁 4：地圖（緊湊一屏顯示：迷你地圖置頂，底下為立即傳送與放大檢視，再下方為目前地圖與讀取清單） */}
       {status.inGame && tab === "map" && (
         <PanelSection>
           <PanelSectionRow>
             <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: "6px" }}>
-              <Focusable
-                style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px", width: "100%" }}
-                flow-children="horizontal"
-              >
-                <DialogButton
-                  style={{ minWidth: 0, padding: "5px 4px", fontSize: "11px" }}
-                  onClick={() => jumpToCurrentMap()}
-                >
-                  {t.btnCurrentMap} {status.mapId ? `(#${status.mapId})` : ""}
-                </DialogButton>
-                <DialogButton
-                  style={{ minWidth: 0, padding: "5px 4px", fontSize: "11px" }}
-                  onClick={loadMaps}
-                >
-                  {t.loadMaps} ({maps.length})
-                </DialogButton>
-              </Focusable>
-
               {maps.length > 0 && mapPreview && mapPreview.id === selectedMapId && (
                 <>
                   <div
@@ -2972,7 +2954,7 @@ function Content() {
                   <MapPreviewCanvas
                     data={mapPreview}
                     maxWidth={272}
-                    maxHeight={168}
+                    maxHeight={184}
                     playerX={status.mapId === mapPreview.id ? status.x : undefined}
                     playerY={status.mapId === mapPreview.id ? status.y : undefined}
                     targetX={Number(tpX || 0)}
@@ -3033,6 +3015,24 @@ function Content() {
                   </Focusable>
                 </>
               )}
+
+              <Focusable
+                style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px", width: "100%" }}
+                flow-children="horizontal"
+              >
+                <DialogButton
+                  style={{ minWidth: 0, padding: "5px 4px", fontSize: "11px" }}
+                  onClick={() => jumpToCurrentMap()}
+                >
+                  {t.btnCurrentMap} {status.mapId ? `(#${status.mapId})` : ""}
+                </DialogButton>
+                <DialogButton
+                  style={{ minWidth: 0, padding: "5px 4px", fontSize: "11px" }}
+                  onClick={loadMaps}
+                >
+                  {t.loadMaps} ({maps.length})
+                </DialogButton>
+              </Focusable>
             </div>
           </PanelSectionRow>
 
