@@ -1156,11 +1156,11 @@ function Content() {
 
   const handleGamepadTabSwitch = (evt: any) => {
     const btn = evt && evt.detail ? evt.detail.button : undefined;
-    if (btn !== GamepadButton.BUMPER_LEFT && btn !== GamepadButton.BUMPER_RIGHT) return;
+    if (btn !== GamepadButton.TRIGGER_LEFT && btn !== GamepadButton.TRIGGER_RIGHT) return;
     const keys: TabKey[] = ["quick", "party", "items", "adv", "manage"];
     const idx = keys.indexOf(tab);
     const nextIdx =
-      btn === GamepadButton.BUMPER_RIGHT
+      btn === GamepadButton.TRIGGER_RIGHT
         ? (idx + 1) % keys.length
         : (idx - 1 + keys.length) % keys.length;
     setTab(keys[nextIdx]);
