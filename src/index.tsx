@@ -1737,8 +1737,54 @@ function PaginationBar({
 
 let persistedTab: TabKey = "quick";
 let persistedMapId: number = 0;
+let persistedTpMapId: number = 0;
 let persistedTpX: string = "1";
 let persistedTpY: string = "1";
+
+function pickSmartDefaultTile(
+  data: MapPreviewData,
+  statusMapId?: number,
+  statusX?: number,
+  statusY?: number
+): { x: number; y: number } {
+  if (
+    statusMapId &&
+    data.id === statusMapId &&
+    statusX !== undefined &&
+    statusY !== undefined &&
+    statusX >= 0 &&
+    statusX < data.width &&
+    statusY >= 0 &&
+    statusY < data.height
+  ) {
+    return { x: statusX, y: statusY };
+  }
+  const door = data.events.find((ev) => ev.isTransfer && ev.x >= 0 && ev.x < data.width && ev.y >= 0 && ev.y < data.height);
+  if (door) {
+    return { x: door.x, y: door.y };
+  }
+  const isHex4 = data.tilesFormat === "hex4";
+  const cx = Math.floor(data.width / 2);
+  const cy = Math.floor(data.height / 2);
+  let bestX = cx;
+  let bestY = cy;
+  let bestDist = Infinity;
+  for (let y = 0; y < data.height; y++) {
+    for (let x = 0; x < data.width; x++) {
+      const ch = data.tiles[y * data.width + x] || "f";
+      const walkable = isHex4 ? ch !== "f" : ch === "1";
+      if (walkable) {
+        const d = (x - cx) * (x - cx) + (y - cy) * (y - cy);
+        if (d < bestDist) {
+          bestDist = d;
+          bestX = x;
+          bestY = y;
+        }
+      }
+    }
+  }
+  return { x: bestX, y: bestY };
+}
 let persistedPinSearch: string = "";
 let persistedItemCategory: ItemCategory = "items";
 let persistedItemSearch: string = "";
@@ -1990,20 +2036,31 @@ function Content() {
     }
   }, []);
 
-  const loadMapPreview = useCallback(async (mid: number) => {
-    const res = await bridgeGet(`/mapdata?id=${mid}`);
-    if (res.ok && typeof res.width === "number" && typeof res.tiles === "string") {
-      setMapPreview(res as unknown as MapPreviewData);
-    } else {
-      setMapPreview(null);
-    }
-  }, []);
+  const loadMapPreview = useCallback(
+    async (mid: number) => {
+      const res = await bridgeGet(`/mapdata?id=${mid}`);
+      if (res.ok && typeof res.width === "number" && typeof res.tiles === "string") {
+        const preview = res as unknown as MapPreviewData;
+        setMapPreview(preview);
+        if (persistedTpMapId !== mid) {
+          const best = pickSmartDefaultTile(preview, status.mapId, status.x, status.y);
+          persistedTpMapId = mid;
+          setTpX(String(best.x));
+          setTpY(String(best.y));
+        }
+      } else {
+        setMapPreview(null);
+      }
+    },
+    [status.mapId, status.x, status.y, setTpX, setTpY]
+  );
 
   const jumpToCurrentMap = useCallback(
     (mapList?: MapEntry[]) => {
       if (!status.mapId) return;
       const list = mapList || maps;
       setSelectedMapId(status.mapId);
+      persistedTpMapId = status.mapId;
       if (status.x !== undefined) setTpX(String(status.x));
       if (status.y !== undefined) setTpY(String(status.y));
       setMapSearch("");
