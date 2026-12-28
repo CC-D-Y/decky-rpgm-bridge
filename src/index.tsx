@@ -1570,22 +1570,27 @@ function Content() {
             </PanelSectionRow>
             <PanelSectionRow>
               <Focusable
-                style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "6px", width: "100%" }}
+                style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "4px", width: "100%" }}
                 flow-children="horizontal"
               >
-                {[10, 100, 1000].map((amt) => (
+                {[
+                  { amt: 10, label: "+10" },
+                  { amt: 100, label: "+100" },
+                  { amt: 1000, label: "+1K" },
+                  { amt: 10000, label: "+10K" },
+                ].map(({ amt, label }) => (
                   <DialogButton
                     key={`gold-quick-${amt}`}
-                    style={{ minWidth: 0, padding: "6px 2px", fontSize: "12px" }}
+                    style={{ minWidth: 0, padding: "6px 2px", fontSize: "11px" }}
                     onClick={async () => {
                       const res = await runAction(
                         { type: "add_gold", amount: amt },
-                        `${t.goldUpdated} (+${amt})`
+                        `${t.goldUpdated} (${label})`
                       );
                       if (res.ok && res.gold !== undefined) setGoldAmount(String(res.gold));
                     }}
                   >
-                    +{amt}
+                    {label}
                   </DialogButton>
                 ))}
               </Focusable>
