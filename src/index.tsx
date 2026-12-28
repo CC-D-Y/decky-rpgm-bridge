@@ -834,8 +834,6 @@ function Content() {
   const [customPropEdits, setCustomPropEdits] = useState<Record<string, string>>({});
   const [partyLayoutMap, setPartyLayoutMap] = useState<PartyLayoutMap>(loadPartyLayoutMap);
   const [editLayoutMode, setEditLayoutMode] = useState(false);
-  const [editingField, setEditingField] = useState<{ kind: "base" | "var"; key: string } | null>(null);
-  const [editingAliasInput, setEditingAliasInput] = useState("");
   const [pinnedEdits, setPinnedEdits] = useState<Record<number, string>>({});
   const [pinSearch, setPinSearch] = useState("");
   const [valueSearchResults, setValueSearchResults] = useState<{ id: number; name: string; value: unknown }[] | null>(null);
@@ -1694,116 +1692,12 @@ function Content() {
                   background: editLayoutMode ? "#1a9fff" : undefined,
                   color: editLayoutMode ? "#fff" : undefined,
                 }}
-                onClick={() => {
-                  setEditLayoutMode((v) => {
-                    if (v) setEditingField(null);
-                    return !v;
-                  });
-                }}
+                onClick={() => setEditLayoutMode((v) => !v)}
               >
                 {editLayoutMode ? t.btnDoneLayout : `⚙ ${t.btnEditLayout}`}
               </DialogButton>
             </Focusable>
           </PanelSectionRow>
-
-          {/* 內嵌欄位編輯卡（不跳彈窗，避免按 B 被踢回 Decky 清單） */}
-          {editLayoutMode && editingField && (() => {
-            const targetField = currentLayout.find(
-              (f) => f.kind === editingField.kind && f.key === editingField.key && !f.hidden
-            );
-            if (!targetField) return null;
-            const isBase = targetField.kind === "base";
-            const vid = isBase ? 0 : Number(targetField.key);
-            const foundVar = isBase ? null : variablesList.find((v) => v.id === vid);
-            const defaultName = isBase
-              ? getBaseFieldDefaultLabel(targetField.key as BaseFieldKey)
-              : foundVar
-              ? `#${vid} ${foundVar.name}`
-              : `#${vid}`;
-            return (
-              <PanelSectionRow>
-                <div
-                  style={{
-                    width: "100%",
-                    padding: "8px",
-                    borderRadius: "8px",
-                    border: "1px solid #1a9fff",
-                    background: "rgba(26, 159, 255, 0.1)",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "6px",
-                  }}
-                >
-                  <div style={{ fontSize: "12px", fontWeight: 700, color: "#80d4ff" }}>
-                    {t.editFieldModalTitle}: {defaultName}
-                  </div>
-                  <TextField
-                    label={t.editFieldAliasLabel}
-                    value={editingAliasInput}
-                    onChange={(e) => setEditingAliasInput(e.target.value)}
-                    onKeyDown={(e: any) => {
-                      if (e && e.key === "Enter") {
-                        setLayoutFieldAlias(targetField.kind, targetField.key, editingAliasInput.trim());
-                        toaster.toast({ title: "RPGM Bridge", body: `${defaultName} -> ${editingAliasInput.trim() || defaultName}` });
-                      }
-                    }}
-                  />
-                  <Focusable
-                    style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px", width: "100%" }}
-                    flow-children="horizontal"
-                  >
-                    <DialogButton
-                      style={{ minWidth: 0, padding: "5px 4px", fontSize: "11px" }}
-                      onClick={() => {
-                        setLayoutFieldAlias(targetField.kind, targetField.key, editingAliasInput.trim());
-                        toaster.toast({ title: "RPGM Bridge", body: `${defaultName} -> ${editingAliasInput.trim() || defaultName}` });
-                      }}
-                    >
-                      {t.btnSaveAlias}
-                    </DialogButton>
-                    <DialogButton
-                      style={{ minWidth: 0, padding: "5px 4px", fontSize: "11px" }}
-                      onClick={() => setEditingField(null)}
-                    >
-                      {t.btnCloseEditor}
-                    </DialogButton>
-                  </Focusable>
-                  <Focusable
-                    style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px", width: "100%" }}
-                    flow-children="horizontal"
-                  >
-                    <DialogButton
-                      style={{ minWidth: 0, padding: "5px 4px", fontSize: "11px" }}
-                      onClick={() => moveLayoutField(targetField.kind, targetField.key, -1)}
-                    >
-                      {t.btnMoveUp}
-                    </DialogButton>
-                    <DialogButton
-                      style={{ minWidth: 0, padding: "5px 4px", fontSize: "11px" }}
-                      onClick={() => moveLayoutField(targetField.kind, targetField.key, 1)}
-                    >
-                      {t.btnMoveDown}
-                    </DialogButton>
-                  </Focusable>
-                  <DialogButton
-                    style={{
-                      minWidth: 0,
-                      padding: "5px 4px",
-                      fontSize: "11px",
-                      color: isBase ? "#f5c542" : "#ff7875",
-                    }}
-                    onClick={() => {
-                      if (isBase) hideBaseField(targetField.key);
-                      else removePinnedVar(vid);
-                      setEditingField(null);
-                    }}
-                  >
-                    {isBase ? t.btnHideField : t.btnDeleteField}
-                  </DialogButton>
-                </div>
-              </PanelSectionRow>
-            );
-          })()}
 
           {party.length > 0 && (
             <>
@@ -1841,88 +1735,88 @@ function Content() {
                             minWidth: 0,
                             display: "flex",
                             flexDirection: "column",
-                            gap: "2px",
+                            gap: "3px",
                           }}
                         >
                           <div
                             style={{
-                              display: "flex",
-                              alignItems: "center",
-                              justifyContent: "space-between",
-                              gap: "4px",
                               fontSize: "11px",
                               color: isBase ? "#ccc" : "#80d4ff",
                               fontWeight: 600,
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: "nowrap",
                             }}
                           >
-                            <span
-                              style={{
-                                overflow: "hidden",
-                                textOverflow: "ellipsis",
-                                whiteSpace: "nowrap",
-                              }}
-                            >
-                              {displayLabel}
-                            </span>
-                            {editLayoutMode && (
-                              <DialogButton
-                                style={{
-                                  minWidth: "24px",
-                                  width: "24px",
-                                  height: "20px",
-                                  padding: "0",
-                                  fontSize: "11px",
-                                  flexShrink: 0,
-                                  background:
-                                    editingField &&
-                                    editingField.kind === field.kind &&
-                                    editingField.key === field.key
-                                      ? "#1a9fff"
-                                      : undefined,
-                                  color:
-                                    editingField &&
-                                    editingField.kind === field.kind &&
-                                    editingField.key === field.key
-                                      ? "#fff"
-                                      : undefined,
-                                }}
-                                onClick={() => {
-                                  if (
-                                    editingField &&
-                                    editingField.kind === field.kind &&
-                                    editingField.key === field.key
-                                  ) {
-                                    setEditingField(null);
-                                  } else {
-                                    setEditingField({ kind: field.kind, key: field.key });
-                                    setEditingAliasInput(field.alias || "");
-                                  }
-                                }}
-                              >
-                                ⚙
-                              </DialogButton>
-                            )}
+                            {editLayoutMode ? defaultName : displayLabel}
                           </div>
-                          <TextField
-                            value={valueStr}
-                            onChange={(e) => {
-                              if (isBase) {
-                                setActorForm({ ...actorForm, [baseKey]: e.target.value });
-                              } else {
-                                setPinnedEdits({ ...pinnedEdits, [vid]: e.target.value });
-                              }
-                            }}
-                            onBlur={() => {
-                              if (isBase) commitActorField(baseKey);
-                              else commitPinnedVar(vid, displayLabel);
-                            }}
-                            onKeyDown={(e: any) => {
-                              if (e && e.key === "Enter") {
+
+                          {editLayoutMode ? (
+                            <>
+                              <TextField
+                                value={field.alias ?? ""}
+                                onChange={(e) => setLayoutFieldAlias(field.kind, field.key, e.target.value)}
+                              />
+                              <Focusable
+                                style={{
+                                  display: "grid",
+                                  gridTemplateColumns: "1fr 1fr 1fr",
+                                  gap: "3px",
+                                  width: "100%",
+                                }}
+                                flow-children="horizontal"
+                              >
+                                <DialogButton
+                                  style={{ minWidth: 0, padding: "2px 0", fontSize: "11px", height: "24px" }}
+                                  onClick={() => moveLayoutField(field.kind, field.key, -1)}
+                                >
+                                  ↑
+                                </DialogButton>
+                                <DialogButton
+                                  style={{ minWidth: 0, padding: "2px 0", fontSize: "11px", height: "24px" }}
+                                  onClick={() => moveLayoutField(field.kind, field.key, 1)}
+                                >
+                                  ↓
+                                </DialogButton>
+                                <DialogButton
+                                  style={{
+                                    minWidth: 0,
+                                    padding: "2px 0",
+                                    fontSize: "11px",
+                                    height: "24px",
+                                    color: isBase ? "#f5c542" : "#ff7875",
+                                  }}
+                                  onClick={() => {
+                                    if (isBase) hideBaseField(field.key);
+                                    else removePinnedVar(vid);
+                                  }}
+                                >
+                                  ✕
+                                </DialogButton>
+                              </Focusable>
+                            </>
+                          ) : (
+                            <TextField
+                              value={valueStr}
+                              onChange={(e) => {
+                                if (isBase) {
+                                  setActorForm({ ...actorForm, [baseKey]: e.target.value });
+                                } else {
+                                  setPinnedEdits({ ...pinnedEdits, [vid]: e.target.value });
+                                }
+                              }}
+                              onBlur={() => {
                                 if (isBase) commitActorField(baseKey);
                                 else commitPinnedVar(vid, displayLabel);
-                              }
-                            }}
-                          />
+                              }}
+                              onKeyDown={(e: any) => {
+                                if (e && e.key === "Enter") {
+                                  if (isBase) commitActorField(baseKey);
+                                  else commitPinnedVar(vid, displayLabel);
+                                }
+                              }}
+                            />
+                          )}
                         </div>
                       );
                     })}
